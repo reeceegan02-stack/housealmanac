@@ -8,39 +8,21 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: OSNI historical map layers on ArcGIS Online
+      - name: NLS Ireland tile paths (TMS y)
         run: |
           set +e
           python3 - <<'PY'
-          import json, re, urllib.request, urllib.parse, math
-          def get(u, timeout=60):
-              req = urllib.request.Request(u, headers={'user-agent': 'HouseAlmanac-probe/1.0'})
-              with urllib.request.urlopen(req, timeout=timeout) as r: return r.read()
-          strip = lambda s: re.sub(r'<[^>]+>', ' ', s or '').replace('&nbsp;', ' ')[:500]
-          q = urllib.parse.quote('OSNI Historical')
-          d = json.loads(get(f'https://www.arcgis.com/sharing/rest/search?q={q}&f=json&num=60'))
-          items = [r for r in d.get('results', []) if 'osni' in (r.get('title','') + r.get('owner','')).lower()]
-          for r in items:
-              print('==', r['title'], '|', r['type'], '|', r.get('url'), '| access:', r.get('access'))
-              print('   licence:', strip(r.get('licenseInfo'))[:400])
-              print('   credit:', strip(r.get('accessInformation'))[:200])
+          import math, subprocess
           lat, lon = 54.5966, -5.9301
-          for r in items:
-              u = r.get('url') or ''
-              if not u: continue
-              try:
-                  info = json.loads(get(u.rstrip('/') + '?f=json', 30))
-                  print('## service', r['title'], '| tileInfo' if info.get('tileInfo') else '| no tileInfo', '| wkid', (info.get('spatialReference') or {}).get('latestWkid') or (info.get('spatialReference') or {}).get('wkid'),
-                        '| caps', info.get('capabilities'), '| lods', len((info.get('tileInfo') or {}).get('lods', [])))
-                  if info.get('tileInfo'):
-                      lods = info['tileInfo']['lods']; print('   zooms', [l['level'] for l in lods][:3], '...', [l['level'] for l in lods][-3:])
-                      for z in (15, 16, 17):
-                          n = 2 ** z; x = int((lon + 180) / 360 * n)
-                          y = int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
-                          tu = u.rstrip('/') + f'/tile/{z}/{y}/{x}'
-                          try:
-                              b = get(tu, 30); print('   tile', z, len(b), 'bytes')
-                          except Exception as e: print('   tile', z, 'ERR', str(e)[:80])
-              except Exception as e:
-                  print('## service', r['title'], 'ERR', str(e)[:120])
+          names = ['bartholomew','gsgs4136','6inch','6inch2nd','6inchsecond','6inch_2nd','6inch-2nd','6inch_second','6inchfirst','6inch_first','os6inch','os_6inch_2nd',
+                   'six_inch_2nd','sixinch2nd','6inch2','6inch_ed2','6inch_ireland_2nd','osi_6inch_2nd','6in2nd','6in_2nd','6inch_2','second','6inch-second']
+          for z in (14, 16):
+              n = 2 ** z; x = int((lon + 180) / 360 * n)
+              y = int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
+              for nm in names:
+                  for host, yy in (('https://mapseries-tilesets.s3.amazonaws.com/ireland', n - 1 - y), ('https://mapseries-tilesets.s3.amazonaws.com/ireland', y), ('https://geo.nls.uk/mapdata3/ireland', y)):
+                      url = f'{host}/{nm}/{z}/{x}/{yy}.png'
+                      out = subprocess.run(['curl', '-s', '-o', '/dev/null', '-w', '%{http_code} %{size_download}', '--max-time', '15', url], capture_output=True, text=True).stdout
+                      if not out.startswith('404') and not out.startswith('403'): print(z, url, out)
+          print('done')
           PY
