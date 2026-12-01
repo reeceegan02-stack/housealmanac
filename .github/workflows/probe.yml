@@ -8,36 +8,39 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Find NLS georeferenced layers for Ireland
-        run: |
-          set +e
-          mkdir nls && cd nls
-          for u in https://maps.nls.uk/geo/explore/ https://maps.nls.uk/geo/explore/side-by-side/ https://geo.nls.uk/maps/; do
-            curl -sSL --max-time 60 "$u" -o page.html
-            grep -oE 'src="[^"]+\.js[^"]*"' page.html | sed 's/src="//; s/"$//' | while read s; do
-              case "$s" in http*) echo "$s";; /*) echo "$(echo $u | cut -d/ -f1-3)$s";; *) echo "$u$s";; esac
-            done
-          done | sort -u > scripts.txt
-          cat scripts.txt
-          i=0; while read s; do i=$((i+1)); curl -sSL --max-time 60 "$s" -o "s$i.js"; done < scripts.txt
-          echo "---- ireland mentions with URLs"
-          grep -ohiE '[^"'\'' ]*(ireland|irish)[^"'\'' ]*' *.js page.html | grep -iE 'http|tiles|amazonaws|\{z\}' | sort -u | head -80
-          echo "---- titles mentioning Ireland"
-          grep -ohiE '.{0,140}(six-inch|6-inch|6inch|25-inch|25inch)[^\n]{0,80}ireland.{0,160}' *.js | head -40
-          grep -ohiE '.{0,200}ireland.{0,200}' *.js | grep -iE 'amazonaws|tiles|url' | head -40
-      - name: Test candidate tiles over central Belfast
+      - name: OSNI historical map layers on ArcGIS Online
         run: |
           set +e
           python3 - <<'PY'
-          import math, subprocess
-          lat, lon = 54.5966, -5.9301   # Belfast City Hall
-          for z in (15, 16, 17):
-              n = 2 ** z
-              x = int((lon + 180) / 360 * n)
-              y = int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
-              for base in ['os/6inchsecond', 'os/6inch-ireland-2nd', 'os/ireland-6inch-2nd', 'ireland/6inch2nd', 'os/6inchireland2nd',
-                           'os/ireland_6inch_2nd', '25_inch/antrim', 'os/6inch-ireland', 'os/ireland6inch', 'os/6inch_ireland_2nd_ed']:
-                  url = f'https://mapseries-tilesets.s3.amazonaws.com/{base}/{z}/{x}/{y}.png'
-                  out = subprocess.run(['curl', '-s', '-o', '/dev/null', '-w', '%{http_code} %{size_download}', '--max-time', '20', url], capture_output=True, text=True).stdout
-                  print(z, base, out)
+          import json, re, urllib.request, urllib.parse, math
+          def get(u, timeout=60):
+              req = urllib.request.Request(u, headers={'user-agent': 'HouseAlmanac-probe/1.0'})
+              with urllib.request.urlopen(req, timeout=timeout) as r: return r.read()
+          strip = lambda s: re.sub(r'<[^>]+>', ' ', s or '').replace('&nbsp;', ' ')[:500]
+          q = urllib.parse.quote('OSNI Historical')
+          d = json.loads(get(f'https://www.arcgis.com/sharing/rest/search?q={q}&f=json&num=60'))
+          items = [r for r in d.get('results', []) if 'osni' in (r.get('title','') + r.get('owner','')).lower()]
+          for r in items:
+              print('==', r['title'], '|', r['type'], '|', r.get('url'), '| access:', r.get('access'))
+              print('   licence:', strip(r.get('licenseInfo'))[:400])
+              print('   credit:', strip(r.get('accessInformation'))[:200])
+          lat, lon = 54.5966, -5.9301
+          for r in items:
+              u = r.get('url') or ''
+              if not u: continue
+              try:
+                  info = json.loads(get(u.rstrip('/') + '?f=json', 30))
+                  print('## service', r['title'], '| tileInfo' if info.get('tileInfo') else '| no tileInfo', '| wkid', (info.get('spatialReference') or {}).get('latestWkid') or (info.get('spatialReference') or {}).get('wkid'),
+                        '| caps', info.get('capabilities'), '| lods', len((info.get('tileInfo') or {}).get('lods', [])))
+                  if info.get('tileInfo'):
+                      lods = info['tileInfo']['lods']; print('   zooms', [l['level'] for l in lods][:3], '...', [l['level'] for l in lods][-3:])
+                      for z in (15, 16, 17):
+                          n = 2 ** z; x = int((lon + 180) / 360 * n)
+                          y = int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
+                          tu = u.rstrip('/') + f'/tile/{z}/{y}/{x}'
+                          try:
+                              b = get(tu, 30); print('   tile', z, len(b), 'bytes')
+                          except Exception as e: print('   tile', z, 'ERR', str(e)[:80])
+              except Exception as e:
+                  print('## service', r['title'], 'ERR', str(e)[:120])
           PY
