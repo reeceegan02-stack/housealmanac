@@ -11,6 +11,26 @@ const POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;
 const STREETISH = /\b\d+[A-Za-z]?\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)*\s+(Street|St|Road|Rd|Lane|Ln|Avenue|Ave|Close|Drive|Dr|Way|Grove|Place|Terrace|Crescent|Court|Gardens|Square|Hill|Row|Walk|Mews)\b/g;
 export const scrub = (s, n = 180) => String(s ?? '').replace(EMAIL, '[email]').replace(POSTCODE, '[postcode]').replace(STREETISH, '[address]').slice(0, n);
 
+// Also removes the order's own address words (the snapshot is public).
+export function scrubOrder(s, order, n = 220) {
+  let t = String(s ?? '');
+  for (const part of String(order?.address || '').split(/[,\n]+/).map(x => x.trim()).filter(x => x.length >= 3)) {
+    t = t.split(part).join('[address]');
+    for (const w of part.split(/\s+/).filter(w => w.length >= 4 && !/^(street|road|lane|avenue|close|drive)$/i.test(w))) t = t.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '[address]');
+  }
+  return scrub(t, n);
+}
+
+// Why the order's latest workflow run failed (Cloudflare Workflows keeps the error on the instance).
+export async function lastWorkflowError(env, order) {
+  try {
+    const ev = await env.DB.prepare(`SELECT detail FROM events WHERE order_id = ? AND kind = 'workflow_started' ORDER BY id DESC LIMIT 1`).bind(order.id).first();
+    if (!ev?.detail) return null;
+    const st = await (await env.ORDER_FLOW.get(String(ev.detail).replace(/^"|"$/g, ''))).status();
+    return st?.error ? scrubOrder(`${st.status}: ${st.error.name || ''} ${st.error.message || ''}`, order) : (st?.status || null);
+  } catch (e) { return 'unavailable: ' + scrub(e.message, 80); }
+}
+
 export async function buildStatus(env) {
   const since7 = new Date(Date.now() - 7 * 86400e3).toISOString();
   const since30 = new Date(Date.now() - 30 * 86400e3).toISOString();
@@ -27,8 +47,9 @@ export async function buildStatus(env) {
       by_status_30d: await q(`SELECT source, status, count(*) n FROM orders WHERE created_at >= ? GROUP BY source, status`, since30),
       paid_last_7d: (await one(`SELECT count(*) n FROM orders WHERE amount_pence > 0 AND created_at >= ?`, since7)).n,
       paid_all_time: (await one(`SELECT count(*) n FROM orders WHERE amount_pence > 0`)).n,
-      needs_attention: (await q(`SELECT id, source, status, notes, updated_at FROM orders WHERE status = 'needs_attention' ORDER BY updated_at DESC LIMIT 15`))
-        .map(o => ({ ...o, notes: scrub(o.notes) })),
+      needs_attention: await Promise.all((await q(`SELECT id, source, status, notes, updated_at, address FROM orders WHERE status = 'needs_attention' ORDER BY updated_at DESC LIMIT 15`))
+        .map(async o => ({ id: o.id, source: o.source, status: o.status, notes: scrubOrder(o.notes, o), updated_at: o.updated_at,
+          last_error: await lastWorkflowError(env, o) }))),
       stuck_over_3h: (await q(`SELECT id, source, status, updated_at FROM orders WHERE status IN ('new','researching','revising') AND updated_at < ?`,
         new Date(Date.now() - 3 * 3600e3).toISOString())),
     },

@@ -7,7 +7,7 @@ import { startOrderWorkflow } from './orders.js';
 import { pollEtsy, etsyMarkShipped, etsyApprovalWatch } from './etsy.js';
 import { reconcileStripe } from './stripe-orders.js';
 import { sendOutbox } from './outbox.js';
-import { buildStatus } from './status.js';
+import { buildStatus, lastWorkflowError } from './status.js';
 import { startAgent } from './agent.js';
 import { systemsCheck } from './check.js';
 import { PREPAID_USD } from './claude.js';
@@ -103,6 +103,8 @@ async function retryStuck(env) {
     .bind(new Date(Date.now() - 3 * 3600e3).toISOString()).all();
   for (const o of results) {
     const tries = await env.DB.prepare(`SELECT count(*) n FROM events WHERE order_id = ? AND kind = 'workflow_started'`).bind(o.id).first();
+    const why = await lastWorkflowError(env, o);
+    if (why) await logEvent(env, o.id, 'workflow_error', { try: tries.n, error: why });
     if (tries.n >= 3) {
       await updateOrder(env, o.id, { status: 'needs_attention', notes: 'Workflow failed 3 times' });
       await sendMail(env, { to: BRAND.from, bcc: false, subject: `ACTION NEEDED: order ${o.id} is stuck`, text: `Order ${o.id} (${o.address}) failed to produce a proof after 3 attempts. Check the events log via /admin/order/${o.id}.` });
