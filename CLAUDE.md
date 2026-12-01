@@ -19,6 +19,13 @@ goes to estate agents only (no press, gift-guide, blogger, conveyancer or other 
 etsy should all keep going" (Google Ads re-enabled 23 Nov after a 1-hour pause; Etsy Ads ON since 25 Nov, US$5/day on all 6 listings). Don't email Reece
 FYIs; the weekly update is his one regular email.
 
+**Coverage: England and Wales only.** First real order (Etsy HA-0U6207, 30 Nov) was "Gavin Street, Belfast" (no number or postcode): geocode failed
+3 times, then a vague "stuck" alert. NLS 25-inch/6-inch tiles don't cover Northern Ireland (NLS's Ireland 6-inch layer URL isn't public; OSNI
+historical services need tokens and their licence is unclear), and Scotland isn't wired up. Since 1 Dec, workflow.js stops such orders at once
+(geo.js coverageProblem: BT postcode, NI place names, or country NI/Scotland; or an address that can't be found) with a clear ACTION NEEDED
+email that includes a ready-to-send buyer message. PENDING (needs Chrome): change "Works for almost any UK address" on all 6 Etsy listings to the
+England-and-Wales line now in marketing/etsy_listing.md, and settle HA-0U6207 (Reece messages the buyer; refund on Etsy).
+
 ## Rules that always apply
 - Never enter passwords, card/bank details or ID, never create accounts — Reece does those.
 - Any purchase: tell Reece the item and total and get a yes first. Anything over £50 needs a separate yes.

@@ -107,7 +107,7 @@ async function retryStuck(env) {
     if (why) await logEvent(env, o.id, 'workflow_error', { try: tries.n, error: why });
     if (tries.n >= 3) {
       await updateOrder(env, o.id, { status: 'needs_attention', notes: 'Workflow failed 3 times' });
-      await sendMail(env, { to: BRAND.from, bcc: false, subject: `ACTION NEEDED: order ${o.id} is stuck`, text: `Order ${o.id} (${o.address}) failed to produce a proof after 3 attempts. Check the events log via /admin/order/${o.id}.` });
+      await sendMail(env, { to: BRAND.from, bcc: false, subject: `ACTION NEEDED: order ${o.id} is stuck`, text: `Order ${o.id} (${o.source}, ${o.address}) failed to produce a proof after 3 attempts.\n\nLast error: ${why || 'unknown'}\n\nNothing has been sent to the customer yet. Claude will look at it in the next working session; you don't need to do anything unless this repeats.` });
       continue;
     }
     await updateOrder(env, o.id, { status: o.status });

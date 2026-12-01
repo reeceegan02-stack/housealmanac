@@ -55,7 +55,7 @@ export async function nominatim(query) {
   const a = d[0].address || {};
   return {
     lat: +d[0].lat, lon: +d[0].lon, road: a.road, suburb: a.suburb || a.neighbourhood || a.village || a.hamlet,
-    town: a.town || a.city || a.village, county: a.county || a.state_district, postcode: a.postcode,
+    town: a.town || a.city || a.village, county: a.county || a.state_district, postcode: a.postcode, state: a.state || null,
   };
 }
 
@@ -68,6 +68,7 @@ export async function geocode(rawAddress) {
   const lat = nom?.lat ?? pcInfo?.lat;
   const lon = nom?.lon ?? pcInfo?.lon;
   if (lat == null) throw new Error('Could not locate address: ' + p.text);
+  const ni = /^BT\d/i.test(p.postcode || '') || /northern ireland/i.test([pcInfo?.country, nom?.state].join(' '));
   return {
     ...p,
     street: nom?.road || p.street,
@@ -77,7 +78,7 @@ export async function geocode(rawAddress) {
     county: nom?.county || pcInfo?.county || pcInfo?.region || null,
     district: pcInfo?.district || null,
     region: pcInfo?.region || null,
-    country: pcInfo?.country || 'England',
+    country: ni ? 'Northern Ireland' : (pcInfo?.country || nom?.state || 'England'),
     outcode: pcInfo?.outcode || (p.postcode ? p.postcode.split(' ')[0] : null),
   };
 }
@@ -228,4 +229,18 @@ SELECT ?paon ?saon ?amount ?date ?pc WHERE {
     rows.push({ year: Math.round(yr * 100) / 100, price: +b.amount.value });
   }
   return rows;
+}
+
+// Our historic street-level maps (NLS OS 25-inch and 6-inch) cover Great Britain, not Northern Ireland or abroad.
+// Checked before research so an order we can't make is caught straight away (first case: an Etsy order in Belfast, 1 Dec 2026).
+const NI_TOWNS = /^(belfast|derry|londonderry|lisburn|newry|armagh|enniskillen|omagh|coleraine|ballymena|newtownabbey|carrickfergus|craigavon|portadown|lurgan|antrim|downpatrick|holywood|larne|strabane|dungannon|cookstown|magherafelt|limavady|newtownards|banbridge|ballymoney|portrush|northern ireland|co\.? (antrim|down|armagh|tyrone|fermanagh|londonderry)|county (antrim|down|armagh|tyrone|fermanagh|londonderry))$/i;
+export function coverageProblem(rawAddress, geo = null) {
+  const p = parseAddress(rawAddress);
+  const ni = 'Northern Ireland: our historic Ordnance Survey street maps cover England and Wales only';
+  if (geo?.country === 'Northern Ireland') return ni;
+  if (geo?.country === 'Scotland') return 'Scotland: the print pipeline is set up for England and Wales only (the website says so too)';
+  if (p.postcode) return /^BT\d/i.test(p.postcode) ? ni : null;
+  // No postcode: judge by the place names after the street (not the street itself: there is a Belfast Road in London).
+  const places = p.text.split(',').slice(1).map(x => x.trim()).filter(Boolean);
+  return places.some(x => NI_TOWNS.test(x)) ? ni : null;
 }

@@ -58,7 +58,7 @@ THE DETAILS
 • A3 (29.7 × 42 cm). Unframed: heavyweight 308gsm cotton art paper (Hahnemühle Photo Rag), sent rolled in a sturdy tube. Framed: 200gsm enhanced matte art paper
 • Framed option: black classic frame with shatter-resistant acrylic glazing, ready to hang
 • Four colour styles: Heritage (shown), Modern, Midnight and Sage. Tell us which in the personalisation box, or we'll use Heritage.
-• Works for almost any UK address. For brand-new homes, we tell the story of the land before it was built on.
+• For homes in England and Wales (our historic street maps don't cover Scotland or Northern Ireland yet). For brand-new homes, we tell the story of the land before it was built on.
 
 GOOD TO KNOW
 • Historic maps are reproduced with permission from the National Library of Scotland (CC-BY).

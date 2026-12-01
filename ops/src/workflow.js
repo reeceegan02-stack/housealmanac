@@ -2,7 +2,7 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';
 import { ensureSchema, getOrder, updateOrder, logEvent, randomKey, bytesToBase64, extractJson, BRAND, kvGet } from './util.js';
-import { geocode, streetGeometry, pickNlsLayer, streetSales, nlsCandidates } from './geo.js';
+import { geocode, streetGeometry, pickNlsLayer, streetSales, nlsCandidates, coverageProblem } from './geo.js';
 import { researchStreet, reviseContent } from './research.js';
 import { composeHtml } from './compose.js';
 import { todayTiles, renderPrint } from './render.js';
@@ -27,7 +27,28 @@ export class OrderWorkflow extends WorkflowEntrypoint {
     });
     const rev = order.revision || 0;
 
-    const geo = await step.do('geocode', R(4), () => geocode(order.address));
+    // Addresses we can't make a print for (not covered, or can't be found) stop here with a clear note,
+    // instead of retrying for hours and then reporting a vague "stuck" order.
+    const located = await step.do('geocode', R(4), async () => {
+      const problem = coverageProblem(order.address);
+      if (problem) return { problem };
+      try { const geo = await geocode(order.address); const late = coverageProblem(order.address, geo); return late ? { problem: late } : { geo }; }
+      catch (e) { if (/Could not locate address/.test(e.message)) return { problem: 'Address not found: it needs a house number or name and a postcode' }; throw e; }
+    });
+    if (located.problem) {
+      await step.do('address problem', async () => {
+        if (order.source === 'agent-preview') {
+          await updateOrder(env, order.id, { status: 'cancelled', notes: located.problem });
+          await sendPreviewEmail(env, order, null, null);
+          return;
+        }
+        await updateOrder(env, order.id, { status: 'needs_attention', notes: located.problem });
+        await logEvent(env, order.id, 'address_problem', { problem: located.problem });
+        await sendMail(env, { to: BRAND.from, orderId: order.id, bcc: false, subject: `ACTION NEEDED: we can't make order ${order.id} as it stands`, text: addressProblemText(order, located.problem) });
+      });
+      return { status: 'needs_attention', problem: located.problem };
+    }
+    const geo = located.geo;
     const lines = await step.do('street geometry', R(3), () => streetGeometry(geo.lat, geo.lon, geo.street, geo.town));
     const nls = await step.do('historic map layer', R(2), () => pickNlsLayer(geo));
     const sales = await step.do('land registry sales', R(2), async () => {
@@ -181,4 +202,29 @@ async function agentInfo(env, order) {
   if (logo) await logo.cancel();
   const reviewUrl = ship.review_url || await kvGet(env, 'review-' + domain);
   return { name: p?.agency || order.name, logoUrl: logo ? `${env.PUBLIC_BASE}/f/logo-${domain}` : null, reviewUrl: reviewUrl || null };
+}
+
+function addressProblemText(order, problem) {
+  const ni = /Northern Ireland/.test(problem);
+  const where = order.source === 'etsy' ? 'on Etsy (Shop Manager or the Etsy Seller app: Orders, then message the buyer)' : 'by replying to their order email';
+  return `Order ${order.id} (${order.source}, ${order.product}, address given: ${order.address}) can't be made as it stands.
+
+Reason: ${problem}.
+Nothing has been printed or charged beyond the original payment.
+
+What to do: message the buyer ${where}. Suggested message:
+
+---
+Hi ${String(order.name || '').split(' ')[0] || 'there'},
+
+Thank you for your order, and I'm sorry to come back to you with a problem.
+${ni ? `The historic Ordnance Survey street maps our prints are built from only cover England and Wales at the moment, so I can't make a print of a home in Northern Ireland to the standard I'd want. Our listing should have said that, and I'm sorry it didn't. I've cancelled the order with a full refund, which should reach you within a few days.
+
+If the home is actually in England or Wales, just reply with the full address and I'll make it straight away.`
+ : `I couldn't find the home from the address given (${order.address}). Could you reply with the full address, including the house number or name and the postcode? I'll make the print as soon as I have it.`}
+
+Best wishes,
+Reece
+---
+${ni ? 'Then cancel the order with a full refund (Orders, then Cancel). ' : 'When they reply, forward the full address to hello@ and it will be made automatically. '}Reply to this email if you want something different.`;
 }
