@@ -19,7 +19,7 @@ goes to estate agents only (no press, gift-guide, blogger, conveyancer or other 
 etsy should all keep going" (Google Ads re-enabled 23 Nov after a 1-hour pause; Etsy Ads ON since 25 Nov, US$5/day on all 6 listings). Don't email Reece
 FYIs; the weekly update is his one regular email.
 
-**Coverage: England and Wales only.** First real order (Etsy HA-0U6207, 30 Nov) was "Gavin Street, Belfast" (no number or postcode): geocode failed
+**Coverage: England and Wales only.** First real order (Etsy HA-0U6207, 30 Nov) was a Belfast address with no house number or postcode: geocode failed
 3 times, then a vague "stuck" alert. NLS 25-inch/6-inch tiles don't cover Northern Ireland (NLS's Ireland 6-inch layer URL isn't public; OSNI
 historical services need tokens and their licence is unclear), and Scotland isn't wired up. Since 1 Dec, workflow.js stops such orders at once
 (geo.js coverageProblem: BT postcode, NI place names, or country NI/Scotland; or an address that can't be found) with a clear ACTION NEEDED
