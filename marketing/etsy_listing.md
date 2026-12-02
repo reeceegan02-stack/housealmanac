@@ -14,7 +14,8 @@ Personalised House History Print, Old Map of Your Street Then and Now, New Home 
 - Framed A3, black classic frame — £89
 Free UK delivery on both. Quantity: 99.
 
-**Personalisation (required)** — instructions shown to buyer:
+**Personalisation questions (live, 2 Dec 2026):** "Full address and postcode" (required, instructions: "House number, street and postcode. England and Wales only, e.g. 12 Anita Street, Manchester M4 5DG"), "Message for the bottom of the print", "Colour style".
+Older single-box wording, kept for reference — instructions shown to buyer:
 "Please give: 1) the full address and postcode, 2) the year you moved in (or 'gift'), 3) a short message for the bottom of the print, up to 120 characters, and who it's from. We check every detail before printing." (No proof on Etsy: the live listing doesn't offer one, so Etsy orders print straight after the automatic check.)
 Character limit: 400.
 
@@ -58,7 +59,7 @@ THE DETAILS
 • A3 (29.7 × 42 cm). Unframed: heavyweight 308gsm cotton art paper (Hahnemühle Photo Rag), sent rolled in a sturdy tube. Framed: 200gsm enhanced matte art paper
 • Framed option: black classic frame with shatter-resistant acrylic glazing, ready to hang
 • Four colour styles: Heritage (shown), Modern, Midnight and Sage. Tell us which in the personalisation box, or we'll use Heritage.
-• For homes in England and Wales (our historic street maps don't cover Scotland or Northern Ireland yet). For brand-new homes, we tell the story of the land before it was built on.
+• Works for almost any address in England and Wales. For brand-new homes, we tell the story of the land before it was built on. (Live wording on all 6 listings since 20 Nov.)
 
 GOOD TO KNOW
 • Historic maps are reproduced with permission from the National Library of Scotland (CC-BY).

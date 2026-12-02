@@ -23,8 +23,10 @@ FYIs; the weekly update is his one regular email.
 3 times, then a vague "stuck" alert. NLS 25-inch/6-inch tiles don't cover Northern Ireland (NLS's Ireland 6-inch layer URL isn't public; OSNI
 historical services need tokens and their licence is unclear), and Scotland isn't wired up. Since 1 Dec, workflow.js stops such orders at once
 (geo.js coverageProblem: BT postcode, NI place names, or country NI/Scotland; or an address that can't be found) with a clear ACTION NEEDED
-email that includes a ready-to-send buyer message. PENDING (needs Chrome): change "Works for almost any UK address" on all 6 Etsy listings to the
-England-and-Wales line now in marketing/etsy_listing.md, and settle HA-0U6207 (Reece messages the buyer; refund on Etsy).
+email that includes a ready-to-send buyer message. The live Etsy listings already said "England and Wales" (only the repo copy said "any UK
+address"); on 2 Dec the "Full address and postcode" question on all 6 listings was changed to "House number, street and postcode. England and
+Wales only, e.g. ...". HA-0U6207 settled 2 Dec (Reece's yes): cancelled on Etsy, £39 refunded (£31.20 to buyer, £7.80 Etsy coupon back to Etsy),
+apology sent with the cancellation; D1 status cancelled.
 
 ## Rules that always apply
 - Never enter passwords, card/bank details or ID, never create accounts — Reece does those.
