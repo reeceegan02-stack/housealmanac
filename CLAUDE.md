@@ -182,6 +182,11 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
     Press/gift-guide/blogger/partner pitches are OFF (outbox.js PITCHES_ON=false; anything still queued is cancelled): 32 went out 13-23 Nov.
     Pitch text under 200 chars or "undefined" is rejected (one went out blank to a conveyancer on 23 Nov). Notes appear in the snapshot (`agents`).
   - Admin: POST /admin/agent/run {agent: ops|growth}, GET /admin/outbox.
+- **Reece's dashboard (3 Dec)**: https://housealmanac-ops.reeceegan02.workers.dev/dashboard#k=<key> (ops/src/dashboard.js + dashboard.html;
+  after editing the .html run `python3 ops/scripts/build-dashboard.py`). Key = first 32 hex of HMAC-SHA256(ADMIN_KEY, 'house-almanac-dashboard-v1'),
+  so rotating ADMIN_KEY revokes the link; never commit the key. The page keeps the key in that browser, so /dashboard works after the first visit.
+  Live from D1: revenue, spend (ledger.csv copied into D1 every 6 h by metrics.js), agencies and their status, emails per day, agency replies,
+  orders, Google Ads per day (kv ads_report), website page views (cookieless beacon in site/ads.js → POST /hit, from 3 Dec), Etsy listing views (daily).
 - Code fixes still need a Claude Code session (scheduled cloud sessions were blocked by a permission check on 9 Nov; Reece can enable one).
   Such a session reads the `ops-status` issue (only GitHub is reachable), fixes code, pushes. `ops/outbox.json` is a code-level outbox too.
 - Repo is PUBLIC (visibility can't be changed from here): keep it free of personal data; customer data stays in D1/KV only.
