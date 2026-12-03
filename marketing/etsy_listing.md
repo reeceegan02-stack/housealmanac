@@ -82,3 +82,48 @@ Perfect for housewarmings, first homes, anniversaries, a parent's family home, o
 
 ## Shop policies (match the website)
 Returns: personalised items can't be returned after proof approval (CCR 2013 reg. 28(1)(b)); damaged/faulty → free replacement; cancellation free before proof approval.
+
+---
+
+# New listings, 3 Dec 2026 (drafted; not yet on Etsy: US$0.20 each needs Reece's yes)
+
+Shared by all three: physical, made to order, production partner Prodigi, shipping profile "UK free delivery", same four-style photo as
+the main listing, the Etsy AI disclosure line, England and Wales only. The SKU is how the worker knows which print to make: set it exactly.
+Variation "Format" (the worker reads format, size and frame colour from this text):
+Unframed A3 print £39 · Framed A3, black frame £89 · Framed A3, white frame £89 · Framed A3, natural wood frame £89 ·
+Unframed A2 (large) print £55 · Framed A2 (large), black frame £129. (The same six options can replace the two on the existing 6 listings.)
+Photos: marketing/mockups/<key>_01_framed_on_wall.jpg, _02_print.jpg, _03_detail_top.jpg, _04_detail_bottom.jpg, then 06_four_styles.jpg.
+
+## Where You Grew Up — SKU HA-GREWUP (photos: grewup_*)
+**Title:** Where You Grew Up Print, Personalised Childhood Home Map, Old Street Map Gift for Mum Dad Grandparents, Family Home History, A3 Framed
+**Personalisation (required, 500 chars):** "1) House number, street and postcode of the childhood home (England and Wales only). 2) Who grew up
+there, e.g. 'Sam' or 'the Taylor family'. 3) The years the family lived there, e.g. 1984 to 2002 (optional). 4) A short message for the print. 5) Style: Heritage, Modern, Midnight or Sage."
+**Tags:** childhood home gift, where you grew up, family home print, old street map, gift for dad, gift for mum, grandparent gift, personalised map, home town print, nostalgic gift, street history, ordnance survey map, moving away gift
+**Description (first lines):** The street they'll always call home, on one A3 print. We research the street where they grew up and design
+a print with its Ordnance Survey map from around 1900, today's map, a short history of the street (including what the area was like in the
+years your family lived there), a timeline, recorded house prices on the street, and your message. Then the main listing's HOW IT WORKS,
+THE DETAILS and GOOD TO KNOW sections.
+
+## Then & Now — SKU HA-THENNOW (photos: thennow_*)
+**Title:** Then and Now Street Map Print, Personalised Old Map of Your Street 1900 and Today, Historic Map Wall Art, New Home Gift, A3 Framed
+**Personalisation (required, 400 chars):** "1) House number, street and postcode (England and Wales only). 2) A short message for the
+bottom of the print. 3) Style: Heritage, Modern, Midnight or Sage."
+**Tags:** then and now map, old map print, street map art, personalised map, historic map print, map wall art, new home gift, housewarming gift, ordnance survey map, custom street map, local history gift, first home gift, map of our street
+**Description (first lines):** Your street twice, large: as the Ordnance Survey drew it around 1900, and as it is today, at the same scale
+with your street picked out on both. Short captions say what stood there then and what has changed, and your message sits at the bottom.
+A map-led print with less text than our House History print.
+
+## Our Story — SKU HA-OURSTORY (photos: ourstory_*)
+**Title:** Our Story Map Print, Where We Met Engaged First Home, Personalised Three Map Print, Anniversary Gift for Couple, Wedding Gift, A3 Framed
+**Personalisation (required, 600 chars):** "1) Names for the title, e.g. Sam & Alex. 2) Three places, each with what it is to you, the venue
+or street with town or postcode, and the year, e.g. 'Where we met: The Marble Arch, Rochdale Road, Manchester, 2014'. England and Wales only.
+3) A short message. 4) Style: Heritage, Modern, Midnight or Sage."
+**Tags:** where we met map, our story print, anniversary gift, wedding gift couple, three map print, met engaged married, personalised map, first home gift, valentines gift, gift for husband, gift for wife, paper anniversary, couples map print
+**Description (first lines):** Three places that made you, each on the Ordnance Survey map of around 1900 with a circle on the exact spot:
+where you met, where you got engaged, your first home, or any three you choose. Under each map is the place and a line about what stood there
+then. Unlike modern-map prints, this shows your places as they were more than a century before your story began.
+
+## Digital file (not listed on Etsy yet: needs Reece's decision)
+Etsy treats a personalised digital file as a "made-to-order digital" listing: it must be its own listing (digital listings have no
+variations), and the finished file has to be added to each order by hand in Shop Manager, because Etsy's API has no way to do it.
+The worker already makes the file and emails a 1-minute ACTION NEEDED. On the website the digital file is fully automatic.
