@@ -44,7 +44,8 @@ bad({ edition: 'classic', format: 'framed', address: '14 Anita Street, Mancheste
 bad({ edition: 'classic', format: 'framed', address: '1 High Street, Belfast BT1 1AA' }, 'address');
 bad({ edition: 'classic', format: 'framed', address: '1 High Street, Glasgow G1 1AA' }, 'address');
 ok({ edition: 'classic', format: 'framed', address: '1 High Street, Guildford GU1 3AA' }); // GU is not Glasgow
-bad({ edition: 'classic', format: 'framed-a2', address: '14 Anita Street, Manchester M4 5DG' }, 'format'); // not on sale until its cost is confirmed
+assert.equal(ok({ edition: 'classic', format: 'framed-a2', frame: 'natural', address: '14 Anita Street, Manchester M4 5DG' }).frame, 'natural');
+bad({ edition: 'classic', format: 'poster', address: '14 Anita Street, Manchester M4 5DG' }, 'format');
 bad({ edition: 'nope', format: 'framed', address: '14 Anita Street, Manchester M4 5DG' }, 'edition');
 bad({ edition: 'childhood', format: 'digital', address: '14 Anita Street, Manchester M4 5DG', from_year: '84' }, 'from_year');
 bad({ edition: 'childhood', format: 'digital', address: '14 Anita Street, Manchester M4 5DG', from_year: '1990', to_year: '1980' }, 'to_year');

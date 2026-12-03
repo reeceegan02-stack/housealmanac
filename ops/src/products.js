@@ -4,11 +4,12 @@
 
 // Formats. `live: false` hides a format from /buy until its Prodigi SKU and cost have been confirmed with a real quote
 // (dashboard → Products → "Check print costs"). Prices are in pence and include free UK delivery.
+// Prodigi quotes 3 Dec 2026 incl. VAT and delivery: A3 framed £51.66, A3 unframed £21.66, A2 framed £63.66, A2 unframed £28.86.
 export const FORMATS = {
   framed: { label: 'Framed A3, black classic frame', short: 'Framed A3', pence: 8900, sku: 'GLOBAL-CFP-A3', framed: true, physical: true, live: true },
   unframed: { label: 'Unframed A3 print', short: 'A3 print', pence: 3900, sku: 'GLOBAL-HPR-A3', framed: false, physical: true, live: true },
-  'framed-a2': { label: 'Framed A2 (large), classic frame', short: 'Framed A2', pence: 14900, sku: 'GLOBAL-CFP-A2', framed: true, physical: true, live: false },
-  'unframed-a2': { label: 'Unframed A2 (large) print', short: 'A2 print', pence: 5900, sku: 'GLOBAL-HPR-A2', framed: false, physical: true, live: false },
+  'framed-a2': { label: 'Framed A2 (large), classic frame', short: 'Framed A2', pence: 12900, sku: 'GLOBAL-CFP-A2', framed: true, physical: true, live: true },
+  'unframed-a2': { label: 'Unframed A2 (large) print', short: 'A2 print', pence: 5500, sku: 'GLOBAL-HPR-A2', framed: false, physical: true, live: true },
   digital: { label: 'Digital file to print yourself', short: 'Digital file', pence: 1900, sku: null, framed: false, physical: false, live: true },
 };
 
@@ -38,7 +39,7 @@ export function productLabel(order) {
 }
 
 // Rough print cost in pounds incl. VAT and delivery (for the weekly update's margin line).
-export const PRINT_COST_GBP = { framed: 51.66, unframed: 21.66, 'framed-a2': 80, 'unframed-a2': 30, digital: 0 };
+export const PRINT_COST_GBP = { framed: 51.66, unframed: 21.66, 'framed-a2': 63.66, 'unframed-a2': 28.86, digital: 0 };
 
 // Normalise free text ("Framed A2 - white frame", "digital download") to a format key.
 export function formatFromText(text) {

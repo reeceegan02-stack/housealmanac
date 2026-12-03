@@ -1,0 +1,32 @@
+# Downloads the sample artwork listed in marketing/samples.txt from the ops worker and commits web-size copies,
+# so listings and the website can use real output without anyone's laptop being involved.
+name: Fetch samples
+on:
+  push:
+    branches: [main]
+    paths: ['marketing/samples.txt']
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and resize
+        run: |
+          sudo apt-get -qq install -y imagemagick >/dev/null 2>&1 || true
+          mkdir -p marketing/samples
+          grep -v '^#' marketing/samples.txt | while read -r name url; do
+            [ -z "$name" ] && continue
+            case "$url" in https://housealmanac-ops.reeceegan02.workers.dev/f/*) ;; *) echo "skip $name"; continue ;; esac
+            curl -fsS --retry 3 --max-time 120 "$url" -o "/tmp/$name.jpg"
+            convert "/tmp/$name.jpg" -resize 1600x -quality 86 "marketing/samples/$name.jpg"
+            identify "marketing/samples/$name.jpg"
+          done
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add marketing/samples
+          git diff --cached --quiet || (git commit -q -m "Sample artwork from check orders" && git push -q)

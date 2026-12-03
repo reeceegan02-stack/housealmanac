@@ -1,0 +1,8 @@
+# Sample artwork for listings and the website: "name url" per line. Pushing a change to this file makes the
+# "Fetch samples" action download each file from the ops worker into marketing/samples/ (full size and 1600px wide).
+# Only ever list check orders made with the fictional sample details (Anita Street, Sam & Alex).
+thennow-midnight https://housealmanac-ops.reeceegan02.workers.dev/f/print-HA-1Z6A3C-v0-7aa4e3e20a248e31a2a0.jpg
+ourstory-heritage https://housealmanac-ops.reeceegan02.workers.dev/f/print-HA-4L3I11-v0-f1e34cf7f6d73be5e7b0.jpg
+thennow-modern https://housealmanac-ops.reeceegan02.workers.dev/f/print-HA-633I1L-v0-3fbca3c524e928078690.jpg
+grewup-sage https://housealmanac-ops.reeceegan02.workers.dev/f/print-HA-476O27-v0-62573acc90933e91429d.jpg
+classic-heritage https://housealmanac-ops.reeceegan02.workers.dev/f/print-HA-5D3P2J-v0-9996b932e0e6da5ed855.jpg
