@@ -85,7 +85,7 @@ Returns: personalised items can't be returned after proof approval (CCR 2013 reg
 
 ---
 
-# New listings, 3 Dec 2026 (drafted; not yet on Etsy: US$0.20 each needs Reece's yes)
+# New listings, live 3 Dec 2026 (ids in CLAUDE.md; only the two original Format options so far, and the questions as described in CLAUDE.md)
 
 Shared by all three: physical, made to order, production partner Prodigi, shipping profile "UK free delivery", same four-style photo as
 the main listing, the Etsy AI disclosure line, England and Wales only. The SKU is how the worker knows which print to make: set it exactly.

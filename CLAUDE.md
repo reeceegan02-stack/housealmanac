@@ -115,6 +115,13 @@ All 6 Etsy listing descriptions updated 20 Nov: unframed = 308gsm Hahnemühle Ph
 - Etsy shop: HouseAlmanac (Reece's Etsy account, signed in in Chrome). Listing copy in `marketing/etsy_listing.md`. 6 active listings since 18 Nov:
   the original plus copies angled at first home, housewarming, Christmas gift for parents, then-and-now map art, and leaving home
   (same product, variations and photos; different titles, tags and first line). New listings cost $0.20 each (needs Reece's yes).
+  **3 more live since 3 Dec (Reece's yes), 9 active in all**: Then & Now 4631361041 (SKU HA-THENNOW, same three questions as the classic),
+  Where You Grew Up 4631362897 (SKU HA-GREWUP, extra optional question "Who grew up there, and in which years?"), Our Story 4631373482
+  (SKU HA-OURSTORY, questions: names + message, Place 1, Place 2, Place 3, colour style). Made as copies of 4613244307 in the listing editor
+  (/listing-editor/copy/<id>); photos marketing/mockups/<key>_0*.jpg. Etsy Ads switched itself on for all three (same US$5/day cap).
+  Still only the two original Format options (Unframed A3 £39, Framed A3 £89) on every Etsy listing: A2 and frame-colour options not added yet.
+  Editor notes: question titles must be typed (a scripted value leaves Done disabled); instructions max 120 characters.
+  No Etsy order has yet come through for the new listings, so the SKU → edition mapping in etsy.js is untested against a real receipt.
   Reece's Meta ad accounts keep getting banned, so no Meta ads.
 - Google Ads: account 498-155-5331 created 18 Nov (Reece asked me to set it up in Chrome) under his Google login, payments profile
   "reece egan-sheath" (Individual, UK), GBP, Postpay, bank account ••50 added by Reece 18 Nov (verification pending: only he can verify).
