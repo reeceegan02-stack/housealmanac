@@ -19,6 +19,14 @@ Ad group 1 (final URL https://housealmanac.co.uk/), 15 keywords:
 "new home gift", "first home gift", "housewarming gift", "housewarming present", "unique new home gift", "moving house gift"
 (A Christmas ad group with "christmas gift for parents" etc. was left out on purpose: huge, low-intent volume would eat the capped budget.)
 
+Ad group 2 "Our Story - where we met maps" (3 Dec 2026; final URL https://housealmanac.co.uk/our-story), created by the monitor script itself
+from AD_GROUPS in ops/src/ads.js (it makes the group, its 7 keywords and one responsive search ad if any is missing, matched by name):
+"where we met map", "where we met print", "met engaged married map", "our story map print", "three map print", "where it all began map",
+[where we met map print]. Same campaign, so it shares the £280 total and the £0.80 max CPC: no extra spend.
+Why: 154 clicks and £120 by 3 Dec with no sale on the House History keywords; Our Story searches are for a product people already buy,
+and the £19 digital file can still be bought after the 9 Dec print cut-off. Stop rule: if the £280 is spent with no sale, Google Ads stays off in January.
+To add another ad group, add an entry to AD_GROUPS and push; check status.json → google_ads.script_errors after the next hourly run.
+
 Campaign negatives (broad): free, download, printable, jobs, course, wallpaper, canvas, cheap, ancestry, census, deeds, "land registry",
 planning, rightmove, zoopla, "house prices", "sold prices", valuation, mortgage, template, svg, diy.
 (Never add "survey" as a negative: it would block "ordnance survey".)

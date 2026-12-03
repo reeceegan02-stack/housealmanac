@@ -129,6 +129,10 @@ All 6 Etsy listing descriptions updated 20 Nov: unframed = 308gsm Hahnemühle Ph
   campaign TOTAL budget £280 hard cap, 18 Nov–23 Dec, AI Max/auto assets off, 15 keywords, 22 negatives, 1 RSA, 4 sitelinks, 4 callouts.
   Bank ••50 verified 18 Nov; ad APPROVED and campaign SERVING (learning) 18 Nov 14:49. Never link the BICS (NW) Business Profile Google offers.
   Billing in practice: automatic payments to Visa ••5781 (threshold charge £50 on 25 Nov; next 1 Dec or at £100). Log spend from Billing → Summary.
+  **3 Dec: second ad group "Our Story - where we met maps"** → /our-story landing page, made by the monitor script from AD_GROUPS in
+  ops/src/ads.js (Reece: "you are in charge"). Shares the £280 total, no extra spend. The builder calls are untested in the live account
+  until the first hourly run: check status.json → google_ads.script_errors. Stop rule agreed with Reece's remit: £280 spent with no sale
+  → Google Ads off in January. Reece said no to a digital listing on Etsy (3 Dec): digital stays website-only.
   **Advertiser verification** (Admin → Policy → Account), started by Reece 27 Nov: org questions + agency/client info done (he answered as an
   agency with himself as the client; disclosure reads "Ads funded by Reece Egan-Sheath", GB). Google review takes 1-10 days. EU political ads
   question answered "No" 27 Nov (Reece said yes). Only the optional "who pays for your client's ads" task is left (not needed). Check result ~4 Dec.

@@ -13,7 +13,22 @@ export const ADS_START = '2026-11-18';
 // Our positive keywords: a negative must never block these.
 export const OUR_KEYWORDS = ['house history print', 'history of my house', 'history of your house', 'old map of my street',
   'personalised house print', 'personalised street map', 'then and now map', 'old ordnance survey map print', 'new home gift',
-  'first home gift', 'housewarming gift', 'housewarming present', 'unique new home gift', 'moving house gift'];
+  'first home gift', 'housewarming gift', 'housewarming present', 'unique new home gift', 'moving house gift',
+  'where we met map', 'where we met print', 'met engaged married map', 'our story map print', 'three map print', 'where it all began map'];
+
+// Ad groups the script makes sure exist (created once, matched by name; a missing ad or keyword set is filled in on a later run).
+// They share the campaign's total budget and its max CPC, so they cannot add spend. 3 Dec 2026: Our Story.
+export const AD_GROUPS = [{
+  campaign: '24485609945', name: 'Our Story - where we met maps', cpc: 0.8,
+  url: 'https://housealmanac.co.uk/our-story', path1: 'our-story', path2: 'map-prints',
+  keywords: ['"where we met map"', '"where we met print"', '"met engaged married map"', '"our story map print"', '"three map print"', '"where it all began map"', '[where we met map print]'],
+  headlines: ['Where We Met Map Print', 'Our Story: Three Places', 'Met, Engaged, First Home', 'Your Places on 1900 Maps', 'Personalised Anniversary Gift',
+    'From £19 as a Digital File', 'Framed A3, Free UK Delivery', 'House Almanac', 'A Wedding Gift With a Story', 'Digital File Sent by Email'],
+  descriptions: ['Three places that made you, each on the Ordnance Survey map of around 1900.',
+    'Where you met, got engaged and first lived, with your names and message. From £19.',
+    'Framed or unframed A3 with free UK delivery, or a digital file by email within hours.',
+    "A personal anniversary, wedding or Valentine's gift, researched for your three places."],
+}];
 
 // ---------- the code that runs inside Google Ads (ES5-ish, no backticks or template placeholders) ----------
 const SCRIPT = String.raw`(function () {
@@ -81,6 +96,33 @@ const SCRIPT = String.raw`(function () {
         cmd.conversions.forEach(function (cv) { out.uploaded.push(cv.id); });
       } catch (e) { out.errors.push('conversions: ' + String(e).slice(0, 300)); }
     }
+    // Ad groups we want to exist (each piece is only made if it is missing, so a failed run is finished by the next one).
+    try {
+      (__ADGROUPS__).forEach(function (g) {
+        var camp = camps[g.campaign];
+        if (!camp) { out.errors.push('ad group ' + g.name + ': campaign not found'); return; }
+        var ag = null, gi = camp.adGroups().get();
+        while (gi.hasNext()) { var x = gi.next(); if (x.getName() === g.name) ag = x; }
+        if (!ag) {
+          var op = camp.newAdGroupBuilder().withName(g.name).withCpc(g.cpc).withStatus('ENABLED').build();
+          if (!op.isSuccessful()) { out.errors.push('ad group ' + g.name + ': ' + String(op.getErrors()).slice(0, 200)); return; }
+          ag = op.getResult(); out.applied.push({ campaign: g.campaign, ad_group: g.name });
+        }
+        if (!ag.keywords().get().hasNext()) {
+          g.keywords.forEach(function (k) {
+            var kr = ag.newKeywordBuilder().withText(k).build();
+            if (!kr.isSuccessful()) out.errors.push('keyword ' + k + ': ' + String(kr.getErrors()).slice(0, 160));
+          });
+          out.applied.push({ campaign: g.campaign, ad_group: g.name + ': keywords' });
+        }
+        if (!ag.ads().get().hasNext()) {
+          var ar = ag.newAd().responsiveSearchAdBuilder().withHeadlines(g.headlines).withDescriptions(g.descriptions)
+            .withFinalUrl(g.url).withPath1(g.path1).withPath2(g.path2).build();
+          if (!ar.isSuccessful()) out.errors.push('ad for ' + g.name + ': ' + String(ar.getErrors()).slice(0, 240));
+          else out.applied.push({ campaign: g.campaign, ad_group: g.name + ': ad' });
+        }
+      });
+    } catch (e) { out.errors.push('ad groups: ' + String(e).slice(0, 300)); }
     (cmd.pause || []).forEach(function (id) { if (camps[id] && camps[id].isEnabled()) { camps[id].pause(); out.applied.push({ campaign: id, paused: true }); } });
     (cmd.enable || []).forEach(function (id) { if (camps[id] && camps[id].isPaused()) { camps[id].enable(); out.applied.push({ campaign: id, enabled: true }); } });
   } catch (e) { out.errors.push('commands: ' + String(e).slice(0, 300)); }
@@ -92,7 +134,7 @@ const SCRIPT = String.raw`(function () {
 `;
 
 export function adsScript(env) {
-  return new Response(SCRIPT.replace('__BASE__', env.PUBLIC_BASE).replace('__START__', ADS_START),
+  return new Response(SCRIPT.replace('__BASE__', env.PUBLIC_BASE).replace('__START__', ADS_START).replace('__ADGROUPS__', () => JSON.stringify(AD_GROUPS)),
     { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
@@ -181,7 +223,7 @@ function clean(r) {
     at: S(r.at, 40), today: S(r.today, 10), preview: !!r.preview,
     errors: arr(r.errors, 20, x => S(x, 300)),
     uploaded: arr(r.uploaded, 100, x => S(x, 20)),
-    applied: arr(r.applied, 80, x => ({ campaign: S(x.campaign, 20), negative: x.negative ? S(x.negative, 80) : undefined, paused: !!x.paused || undefined, enabled: !!x.enabled || undefined })),
+    applied: arr(r.applied, 80, x => ({ campaign: S(x.campaign, 20), negative: x.negative ? S(x.negative, 80) : undefined, ad_group: x.ad_group ? S(x.ad_group, 80) : undefined, paused: !!x.paused || undefined, enabled: !!x.enabled || undefined })),
     days: arr(r.days, 400, d => ({ date: S(d.date, 10), campaign: S(d.campaign, 20), impressions: N(d.impressions), clicks: N(d.clicks), cost: N(d.cost), conversions: N(d.conversions), value: N(d.value) })),
     campaigns: arr(r.campaigns, 20, c => ({ id: S(c.id, 20), name: S(c.name, 80), status: S(c.status, 20), serving: S(c.serving, 30), primary: S(c.primary, 30), reasons: arr(c.reasons, 10, x => S(x, 50)) })),
     budgets: arr(r.budgets, 20, b => ({ campaign: S(b.campaign, 20), daily: N(b.daily), total: N(b.total) })),
