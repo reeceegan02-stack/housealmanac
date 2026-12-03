@@ -52,6 +52,9 @@ const SCHEMA = [
     notes TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)`,
+  `CREATE TABLE IF NOT EXISTS ledger (line INTEGER PRIMARY KEY, date TEXT, type TEXT, supplier TEXT, description TEXT, amount_gbp REAL, notes TEXT)`,
+  `CREATE TABLE IF NOT EXISTS etsy_listing_stats (day TEXT, listing_id TEXT, title TEXT, views INTEGER, favourites INTEGER, price REAL, PRIMARY KEY (day, listing_id))`,
+  `CREATE TABLE IF NOT EXISTS page_views (day TEXT, path TEXT, n INTEGER, PRIMARY KEY (day, path))`,
   `CREATE TABLE IF NOT EXISTS ad_conversions (session_id TEXT PRIMARY KEY, gclid TEXT, at TEXT, value_pence INTEGER, kind TEXT, uploaded_at TEXT, upload_error TEXT)`,
 ];
 
@@ -117,7 +120,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-01.1';
+export const CODE_VERSION = '2026-12-03.1';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }

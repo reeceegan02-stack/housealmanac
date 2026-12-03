@@ -43,6 +43,7 @@ export default {
 
       if (p === '/stripe/webhook' && req.method === 'POST') return stripeWebhook(req, env, ctx);
       if (p === '/voucher/redeem') return redeemVoucher(req, env); // from housealmanac.co.uk/redeem (CORS)
+      if (p === '/hit') { await ensureSchema(env); const m = await import('./metrics.js'); return m.recordHit(req, env); } // cookieless page-view count from the website
       // Google Ads monitor (a script inside the Ads account loads its code here, reports stats, picks up commands).
       // Agent unframed option: stable link in emails → fresh Stripe Checkout.
       const payM = p.match(/^\/pay\/(HA-[A-Z0-9]{4,12})\/(unframed|framed)$/);
@@ -150,6 +151,7 @@ async function admin(req, env, url) {
   if (p === '/send' && req.method === 'POST') return json(await sendMail(env, body));
   if (p === '/summary' && req.method === 'POST') { const r = await weeklySummary(env, { dry: !!body.dry }); return json(r || { ok: true }); }
   if (p === '/etsy/poll' && req.method === 'POST') return json(await pollEtsy(env));
+  if (p === '/metrics/sync' && req.method === 'POST') { const m = await import('./metrics.js'); return json({ ledger: await m.syncLedger(env, true), etsy: await m.etsyListingStats(env) }); }
   if (p === '/stripe/reconcile' && req.method === 'POST') return json(await reconcileStripe(env));
   if (p === '/check') return json(await systemsCheck(env));
   if (p === '/status/rebuild' && req.method === 'POST') return json(await buildStatus(env));

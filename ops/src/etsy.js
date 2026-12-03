@@ -66,7 +66,7 @@ async function accessToken(env) {
   return tok.access_token;
 }
 
-async function etsyFetch(env, path, init = {}, token) {
+export async function etsyFetch(env, path, init = {}, token) {
   const tk = token || await accessToken(env);
   const r = await fetch(API + path, { ...init, headers: { 'x-api-key': apiKeyHeader(env), authorization: `Bearer ${tk}`, 'content-type': 'application/json', ...(init.headers || {}) } });
   const text = await r.text();

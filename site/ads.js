@@ -1,6 +1,8 @@
 /* Google Ads measurement with consent (UK PECR): nothing is stored until the visitor accepts.
    Consent mode starts "denied"; the banner asks once and remembers the answer in this browser. */
 (function () {
+  // Cookieless page-view count for our own dashboard: which page and which day only (no cookie, no IP, no identifier).
+  try { if (navigator.sendBeacon) navigator.sendBeacon('https://housealmanac-ops.reeceegan02.workers.dev/hit', location.pathname); } catch (e) {}
   var AW = 'AW-18582430154';
   window.dataLayer = window.dataLayer || [];
   function gtag() { dataLayer.push(arguments); }
