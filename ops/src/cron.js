@@ -1,4 +1,5 @@
 import { AGENT_UNFRAMED } from './pricing.js';
+import { PRINT_COST_GBP } from './products.js';
 // Scheduled jobs: shipping updates, stuck orders, agent follow-ups, weekly summary.
 import { ensureSchema, updateOrder, logEvent, now, BRAND } from './util.js';
 import { getPrintOrder } from './prodigi.js';
@@ -136,7 +137,7 @@ export async function weeklySummary(env, { dry = false } = {}) {
   const paidAll = await one(`SELECT count(*) n, coalesce(sum(amount_pence), 0) p FROM orders WHERE amount_pence > 0 AND source != 'test'`);
   const vouchers = await one(`SELECT count(*) n, coalesce(sum(amount_pence), 0) p FROM vouchers WHERE created_at >= ? AND session_id NOT LIKE 'test-%'`, since);
   const printed = await all(`SELECT o.product, count(*) n FROM events e JOIN orders o ON o.id = e.order_id WHERE e.kind = 'prodigi_order' AND e.at >= ? GROUP BY o.product`, since);
-  const printCost = printed.reduce((a, r) => a + r.n * (r.product === 'framed' ? 51.30 : 15.48), 0);
+  const printCost = printed.reduce((a, r) => a + r.n * (PRINT_COST_GBP[r.product] ?? PRINT_COST_GBP.framed), 0);
   const attention = await all(`SELECT id, notes FROM orders WHERE status = 'needs_attention'`);
   const newAgencies = (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND (detail LIKE '%"subject":"The history of %' OR detail LIKE '%"subject":"A completion gift%')`, since)).n;
   const followUps = (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND detail LIKE '%"subject":"Re: %' AND (detail LIKE '%The history of%' OR detail LIKE '%completion gift%')`, since)).n;

@@ -9,6 +9,7 @@ import { approvedEmail } from './mail.js';
 import { maybeSendAgencyCode } from './agents.js';
 import { isVoucherSession, createVoucherFromSession } from './voucher.js';
 import { recordAdClick } from './ads.js';
+import { isFormSession, formSessionToOrder } from './buy.js';
 
 export async function ingestStripeSession(env, sessionId) {
   const s = await stripeGet(env, `/checkout/sessions/${sessionId}`);
@@ -22,7 +23,8 @@ export async function ingestStripeSession(env, sessionId) {
     const unpaid = o && (!o.external_ref || String(o.external_ref).startsWith('preview-'));
     if (unpaid && o.file_key && ['awaiting_payment', 'proof_sent', 'needs_attention'].includes(o.status)) return payForProof(env, o, s);
   }
-  const fields = sessionToOrder(s);
+  // Order form on the website (any edition or format) carries its details in metadata; the two old payment links use custom fields.
+  const fields = isFormSession(s) ? formSessionToOrder(s) : sessionToOrder(s);
   const order = await createOrder(env, { source: 'stripe', ...fields });
   if (fields.email && order.isNew) {
     const t = orderReceivedEmail({ ...fields, id: order.id });

@@ -7,9 +7,9 @@ const UA = 'HouseAlmanac/1.0 (+https://housealmanac.co.uk; hello@housealmanac.co
 const W = 1123, H = 1588; // CSS px for 297 x 420 mm
 
 // Fetch today's-map tiles server-side (with a proper User-Agent, per the OSM tile policy) and inline them.
-export async function todayTiles(geo, lines) {
-  const box = { w: 128 * MM, h: 85.3 * MM };
-  const frame = frameMap({ lat: geo.lat, lon: geo.lon, lines, boxW: box.w, boxH: box.h, devicePx: 3508 / 1123, maxZoom: 18, minSpan: 820 });
+// `box` and `frame` default to the classic print's small "today" map; other editions pass their own.
+export async function todayTiles(geo, lines, box = { w: 128 * MM, h: 85.3 * MM }, frame = null) {
+  frame = frame || frameMap({ lat: geo.lat, lon: geo.lon, lines, boxW: box.w, boxH: box.h, devicePx: 3508 / 1123, maxZoom: 18, minSpan: 820 });
   const need = tilesNeeded({ ...frame, boxW: box.w, boxH: box.h });
   const src = {};
   let failed = 0;

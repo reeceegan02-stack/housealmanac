@@ -3,10 +3,12 @@ import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';
 import { ensureSchema, getOrder, updateOrder, logEvent, randomKey, bytesToBase64, extractJson, BRAND, kvGet } from './util.js';
 import { geocode, streetGeometry, pickNlsLayer, streetSales, nlsCandidates, coverageProblem } from './geo.js';
-import { researchStreet, reviseContent } from './research.js';
+import { researchStreet, reviseContent, researchThenNow, researchTrio, reviseEdition } from './research.js';
 import { composeHtml } from './compose.js';
+import { composeThenNow, composeTrio, thenNowFrame, THEN_NOW_BOX } from './compose-editions.js';
 import { todayTiles, renderPrint } from './render.js';
-import { sendMail, proofEmail, jpegAttachment } from './mail.js';
+import { sendMail, proofEmail, jpegAttachment, digitalEmail } from './mail.js';
+import { editionKey, isDigital, EDITIONS, productLabel } from './products.js';
 import { claude, MODELS } from './claude.js';
 import { createPrintOrder } from './prodigi.js';
 import { sendPreviewEmail } from './outreach.js';
@@ -26,6 +28,10 @@ export class OrderWorkflow extends WorkflowEntrypoint {
       return o;
     });
     const rev = order.revision || 0;
+    const edition = editionKey(order);
+    let extra = {};
+    try { extra = JSON.parse(order.extra_json || '{}') || {}; } catch { extra = {}; }
+    if (edition === 'ourstory') return this.runTrio(step, order, extra, mode, rev);
 
     // Addresses we can't make a print for (not covered, or can't be found) stop here with a clear note,
     // instead of retrying for hours and then reporting a vague "stuck" order.
@@ -51,7 +57,7 @@ export class OrderWorkflow extends WorkflowEntrypoint {
     const geo = located.geo;
     const lines = await step.do('street geometry', R(3), () => streetGeometry(geo.lat, geo.lon, geo.street, geo.town));
     const nls = await step.do('historic map layer', R(2), () => pickNlsLayer(geo));
-    const sales = await step.do('land registry sales', R(2), async () => {
+    const sales = edition === 'thenandnow' ? [] : await step.do('land registry sales', R(2), async () => {
       try { return await streetSales(geo); } catch (e) { return []; }
     });
 
@@ -61,14 +67,17 @@ export class OrderWorkflow extends WorkflowEntrypoint {
       data = JSON.parse(order.data_json);
     } else if (mode === 'revise' && order.data_json) {
       data = await step.do(`revise v${rev}`, { ...R(2, '1 minute'), timeout: '15 minutes' }, () =>
-        reviseContent(env, JSON.parse(order.data_json), order.change_notes || '', { address: order.address, message: order.message }));
+        (edition === 'thenandnow' ? reviseEdition : reviseContent)(env, JSON.parse(order.data_json), order.change_notes || '', { address: order.address, message: order.message }));
     } else if (order.data_json) {
       // A previous attempt already researched this order (e.g. it failed later, at rendering): reuse it.
       data = JSON.parse(order.data_json);
     } else {
       data = await step.do('research', { ...R(2, '1 minute'), timeout: '20 minutes' }, async () => {
-        const office = order.source === 'agent-preview' ? { purpose: 'office', agency: order.name, searches: 4 } : {};
-        const d = await researchStreet(env, { ...geo, address: order.address, moveIn: order.move_in, message: order.message, sales, ...office });
+        const office = order.source === 'agent-preview' ? { purpose: 'office', agency: order.name, searches: 4 }
+          : edition === 'childhood' ? { purpose: 'childhood', names: extra.names, fromYear: extra.from_year, toYear: extra.to_year } : {};
+        const d = edition === 'thenandnow'
+          ? await researchThenNow(env, { ...geo, address: order.address, message: order.message, searches: EDITIONS.thenandnow.research })
+          : await researchStreet(env, { ...geo, address: order.address, moveIn: order.move_in, message: order.message, sales, ...office });
         await updateOrder(env, order.id, { data_json: JSON.stringify(d) });
         return d;
       });
@@ -77,9 +86,11 @@ export class OrderWorkflow extends WorkflowEntrypoint {
     if (mode === 'rerender') await step.do('mark rerender', () => updateOrder(env, order.id, { status: 'revising' }));
 
     const rendered = await step.do(`render v${rev}`, { ...R(2, '1 minute'), timeout: '10 minutes' }, async () => {
-      const today = await todayTiles(geo, lines);
+      const today = edition === 'thenandnow' ? await todayTiles(geo, lines, THEN_NOW_BOX, thenNowFrame(geo, lines)) : await todayTiles(geo, lines);
       const agent = await agentInfo(env, order);
-      const html = composeHtml({ data, geo, lines, histLayer: nls.layer, histAlts: nlsCandidates(geo), todayTiles: today, sales, style: order.style, message, agent });
+      const html = edition === 'thenandnow'
+        ? composeThenNow({ data, geo, lines, histLayer: nls.layer, histAlts: nlsCandidates(geo), todayTiles: today, style: order.style, message })
+        : composeHtml({ data, geo, lines, histLayer: nls.layer, histAlts: nlsCandidates(geo), todayTiles: today, sales, style: order.style, message, agent });
       const r = await renderPrint(env, html);
       const fileKey = `print-${order.id}-v${rev}-${randomKey(10)}.jpg`;
       const proofKey = `proof-${order.id}-v${rev}-${randomKey(10)}.jpg`;
@@ -89,11 +100,17 @@ export class OrderWorkflow extends WorkflowEntrypoint {
       return { fileKey, proofKey, fit: r.fit, images: r.images, osmFailed: today.failed, osmCount: today.count, fullBytes: r.full.length };
     });
 
+    return this.finish(step, { order, data, message, rendered, rev, edition, layer: nls.layer, street: geo.street || data.title });
+  }
+
+  // Shared ending for every edition: automatic check, then deliver (digital), print (Etsy), or email the proof.
+  async finish(step, { order, data, message, rendered, rev, edition, layer, street }) {
+    const env = this.env;
     const qa = await step.do(`check v${rev}`, R(2), async () => {
       const proof = await env.FILES.get(rendered.proofKey, 'arrayBuffer');
-      return checkProof(env, new Uint8Array(proof), data, message, rendered, ['agent-preview', 'etsy'].includes(order.source) && rev === 0);
+      return checkProof(env, new Uint8Array(proof), data, message, rendered, (['agent-preview', 'etsy'].includes(order.source) && rev === 0) || isDigital(order), edition);
     });
-    await logEvent(env, order.id, 'qa', { qa, rendered: { ...rendered, fileKey: undefined, proofKey: undefined }, layer: nls.layer });
+    await logEvent(env, order.id, 'qa', { qa, edition, rendered: { ...rendered, fileKey: undefined, proofKey: undefined }, layer });
 
     if (!qa.ok && order.source === 'agent-preview' && rev === 0) {
       // Outreach preview that didn't pass: send the plain introduction instead, no alert needed.
@@ -115,6 +132,32 @@ export class OrderWorkflow extends WorkflowEntrypoint {
       return { status: 'needs_attention', qa };
     }
 
+    if (order.source === 'test' && !order.email) {
+      // Product check order from the dashboard: the artwork is the result; nobody is emailed and nothing is printed.
+      await step.do(`test done v${rev}`, () => updateOrder(env, order.id, { status: 'proof_sent', data_json: JSON.stringify(data), message, file_key: rendered.fileKey, proof_key: rendered.proofKey, notes: 'Check order: passed the automatic check' }));
+      return { status: 'test_done', qa };
+    }
+
+    if (isDigital(order)) {
+      // Digital file: no print to approve, so it is delivered straight after the automatic check. Changes are free:
+      // a reply asking for one re-runs this with mode 'revise' and sends the new file.
+      await step.do(`deliver digital v${rev}`, R(3, '1 minute'), async () => {
+        const fileLink = `${env.PUBLIC_BASE}/f/${rendered.fileKey}?dl=House-Almanac-${order.id}.jpg`;
+        await updateOrder(env, order.id, { data_json: JSON.stringify(data), message, file_key: rendered.fileKey, proof_key: rendered.proofKey, status: order.email ? 'file_sent' : 'digital_ready' });
+        if (order.email) {
+          const t = digitalEmail(order, data, rev, fileLink);
+          await sendMail(env, { to: order.email, subject: t.subject, text: t.text, orderId: order.id });
+        }
+        if (order.source === 'etsy') {
+          // Etsy has no API for adding the file to a made-to-order digital order: it is uploaded in Shop Manager.
+          await sendMail(env, { to: BRAND.from, orderId: order.id, bcc: false, subject: `ACTION NEEDED (1 minute): add the file to Etsy order ${order.id}`,
+            text: `The digital print for Etsy order ${order.id} (${order.address}) is ready and has passed the automatic check.\n\nFile: ${fileLink}\n\nEtsy only lets a made-to-order digital file be added from Shop Manager: Orders, open this order, "Upload files", add the file, then complete the order. ${order.email ? 'The buyer has also been emailed the file.' : 'The buyer has NOT been emailed (Etsy did not share an email address), so they are waiting on this step.'}\n\nOr tell Claude "upload the Etsy digital files" and it will do it in Chrome.` });
+        }
+        await logEvent(env, order.id, 'digital_delivered', { emailed: !!order.email, source: order.source });
+      });
+      return { status: 'file_sent', qa };
+    }
+
     if (order.source === 'etsy' && rev === 0) {
       // The Etsy listing doesn't offer a proof (it says we check every detail), so print straight after the automatic check.
       await step.do('print etsy order', R(3, '2 minutes'), async () => {
@@ -130,7 +173,7 @@ export class OrderWorkflow extends WorkflowEntrypoint {
       await step.do('email office preview', async () => {
         const proof = new Uint8Array(await env.FILES.get(rendered.proofKey, 'arrayBuffer'));
         await updateOrder(env, order.id, { status: 'proof_sent', data_json: JSON.stringify(data), message, file_key: rendered.fileKey, proof_key: rendered.proofKey });
-        await sendPreviewEmail(env, { ...order, proof_key: rendered.proofKey }, geo.street || data.title, proof);
+        await sendPreviewEmail(env, { ...order, proof_key: rendered.proofKey }, street, proof);
       });
       return { status: 'preview_sent', qa };
     }
@@ -148,10 +191,75 @@ export class OrderWorkflow extends WorkflowEntrypoint {
     });
     return { status: 'proof_sent', qa };
   }
+
+  // Our Story: up to three places, each on its c.1900 map. No street outline, sales or today map.
+  async runTrio(step, order, extra, mode, rev) {
+    const env = this.env;
+    const wanted = (Array.isArray(extra.places) ? extra.places : []).filter(p => p && p.address).slice(0, 3);
+    const located = await step.do('geocode places', R(4), async () => {
+      if (!wanted.length) return { problem: 'No places were given for this Our Story print' };
+      const out = [];
+      for (const p of wanted) {
+        const early = coverageProblem(p.address);
+        if (early) return { problem: `${p.label || 'One place'} (${p.address}): ${early}` };
+        try {
+          const geo = await geocode(p.address);
+          const late = coverageProblem(p.address, geo);
+          if (late) return { problem: `${p.label || 'One place'} (${p.address}): ${late}` };
+          out.push({ ...p, geo });
+        } catch (e) {
+          if (/Could not locate address/.test(e.message)) return { problem: `${p.label || 'One place'} could not be found from "${p.address}": it needs a street or venue name and a town or postcode` };
+          throw e;
+        }
+      }
+      return { places: out };
+    });
+    if (located.problem) {
+      await step.do('address problem', async () => {
+        await updateOrder(env, order.id, { status: 'needs_attention', notes: located.problem });
+        await logEvent(env, order.id, 'address_problem', { problem: located.problem });
+        await sendMail(env, { to: BRAND.from, orderId: order.id, bcc: false, subject: `ACTION NEEDED: we can't make order ${order.id} as it stands`, text: addressProblemText({ ...order, address: wanted.map(p => p.address).join(' / ') }, located.problem) });
+      });
+      return { status: 'needs_attention', problem: located.problem };
+    }
+    const places = await step.do('historic map layers', R(2), async () => {
+      const out = [];
+      for (const p of located.places) out.push({ ...p, layer: (await pickNlsLayer(p.geo)).layer, alts: nlsCandidates(p.geo) });
+      return out;
+    });
+
+    let data;
+    if (mode === 'revise' && order.data_json) {
+      data = await step.do(`revise v${rev}`, { ...R(2, '1 minute'), timeout: '15 minutes' }, () =>
+        reviseEdition(env, JSON.parse(order.data_json), order.change_notes || '', { message: order.message }));
+    } else if (order.data_json) {
+      data = JSON.parse(order.data_json);
+    } else {
+      data = await step.do('research', { ...R(2, '1 minute'), timeout: '20 minutes' }, async () => {
+        const d = await researchTrio(env, { names: extra.names, message: order.message, places, searches: EDITIONS.ourstory.research });
+        await updateOrder(env, order.id, { data_json: JSON.stringify(d) });
+        return d;
+      });
+    }
+    const message = (mode === 'revise' && typeof data.message === 'string') ? data.message : order.message;
+
+    const rendered = await step.do(`render v${rev}`, { ...R(2, '1 minute'), timeout: '10 minutes' }, async () => {
+      const merged = places.map((p, i) => ({ ...p, name: data.places?.[i]?.name || p.address, caption: data.places?.[i]?.caption || '' }));
+      const html = composeTrio({ data, places: merged, style: order.style, message });
+      const r = await renderPrint(env, html);
+      const fileKey = `print-${order.id}-v${rev}-${randomKey(10)}.jpg`;
+      const proofKey = `proof-${order.id}-v${rev}-${randomKey(10)}.jpg`;
+      await env.FILES.put(fileKey, r.full, { metadata: { type: 'image/jpeg' } });
+      await env.FILES.put(proofKey, r.proof, { metadata: { type: 'image/jpeg' } });
+      await env.FILES.put(`html-${order.id}-v${rev}`, html, { metadata: { type: 'text/html' } });
+      return { fileKey, proofKey, fit: r.fit, images: r.images, osmFailed: 0, osmCount: 0, fullBytes: r.full.length };
+    });
+    return this.finish(step, { order, data, message, rendered, rev, edition: 'ourstory', layer: places.map(p => p.layer).join(','), street: data.title });
+  }
 }
 
 // Vision check of the proof before it goes to the customer.
-export async function checkProof(env, proofBytes, data, message, rendered, strict = false) {
+export async function checkProof(env, proofBytes, data, message, rendered, strict = false, edition = 'classic') {
   const blocking = [];
   if (rendered.images.broken > Math.max(2, rendered.images.total * 0.05)) blocking.push(`${rendered.images.broken} of ${rendered.images.total} map tiles failed to load`);
   if (rendered.osmFailed > rendered.osmCount * 0.2) blocking.push(`today's map: ${rendered.osmFailed} of ${rendered.osmCount} tiles failed`);
@@ -166,10 +274,14 @@ export async function checkProof(env, proofBytes, data, message, rendered, stric
         model: MODELS.research, maxTokens: 800,
         messages: [{ role: 'user', content: [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytesToBase64(proofBytes) } },
-          { type: 'text', text: `This is a low-resolution proof of a personalised A3 house-history print (the diagonal "PROOF" mark is expected).
+          { type: 'text', text: `This is a low-resolution proof of a personalised A3 ${edition === 'ourstory' ? 'map print of three places' : edition === 'thenandnow' ? 'then-and-now map print' : 'house-history print'} (the diagonal "PROOF" mark is expected).
 Check only for problems that would embarrass us if printed:
-1. Is the large top map a historic map with visible streets and buildings (not blank, grey or missing)?
-2. Is the smaller "today" map showing a street map (not blank)?
+${edition === 'ourstory' ? `1. Are there ${(data.places || []).length} wide historic maps, each with visible streets or field boundaries (not blank, grey or missing) and a small circle marking a spot?
+2. Does each map have a heading above it and a place name and caption beneath it (none empty)?`
+  : edition === 'thenandnow' ? `1. Is the upper large map ("Then") a historic map with visible streets and buildings (not blank, grey or missing)?
+2. Is the lower large map ("Now") a modern street map of the same area (not blank)?`
+  : `1. Is the large top map a historic map with visible streets and buildings (not blank, grey or missing)?
+2. Is the smaller "today" map showing a street map (not blank)?`}
 3. Is any text cut off, overlapping other elements, or running outside its box?
 4. Does the title read "${data.title}" and does the message box read: "${message}"?
 5. Any obvious spelling mistakes in large text?

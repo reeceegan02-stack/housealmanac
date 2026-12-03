@@ -10,6 +10,7 @@ import { stripeGet, stripePost } from './stripe.js';
 import { startOrderWorkflow } from './orders.js';
 import { agentPayLink, AGENT_UNFRAMED, unframedPayLink, frameUpgradeLink } from './agents.js';
 import { sampleIsUnframed, PAPER_UNFRAMED } from './pricing.js';
+import { isDigital, formatOf, productLabel, editionKey, EDITIONS } from './products.js';
 
 const FRAMED_LINK = 'https://buy.stripe.com/4gM14p7UJfBSffW9512wU00';
 const IGNORE_FROM = /(no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@|bounce|@stripe\.com|@prodigi\.com|@cloudflare\.com|@etsy\.com|@google\.com|@github\.com)/i;
@@ -103,7 +104,7 @@ async function handleOrderMail(env, order, m) {
   const { text } = await claude(env, {
     model: MODELS.research, maxTokens: 1200,
     system: `You handle customer email for House Almanac. Business facts:\n${KB}\n\nWrite replies as Reece, warm and brief, British English, plain text, no markdown. Never promise anything outside the policies. If asked whether you are an AI, say replies are drafted with AI help and checked against our policies.`,
-    messages: [{ role: 'user', content: `Order ${order.id}: status "${order.status}", product ${order.product}, address "${order.address}", customer ${order.name}.
+    messages: [{ role: 'user', content: `Order ${order.id}: status "${order.status}", print "${EDITIONS[editionKey(order)].name}", format ${productLabel(order)}, address "${order.address}", customer ${order.name}.${isDigital(order) ? ' This is a DIGITAL order: the finished file was emailed as a download link, there is no proof to approve and nothing is posted. If they ask for a change to the print, the intent is "changes" (changes are free and we send a new file). If they simply say thanks or that they are happy, the intent is "thanks".' : ''}
 Email from ${m.from}, subject "${m.subject}", ${m.attachments.length} attachment(s):
 """${m.body}"""
 
@@ -114,7 +115,7 @@ Classify the email and draft a reply. JSON only:
  "frame_colour": "black" | "white" | "natural" | "",
  "reply": "the reply to send (empty if intent is approve, changes or thanks, since those get standard replies)"}
 "approve" only if they clearly approve the proof as it is. If they approve but also ask for any change to the print, that's "changes".
-"frame_colour": only if they ask for a frame colour (natural = natural wood); empty otherwise. A frame colour on its own is not a change to the print: if they also approve, the intent is "approve"; if not, it's "question" with a reply confirming the colour.${order.product === 'framed' ? '' : ' (This order is an unframed print, so leave frame_colour empty and explain that in the reply.)'}
+"frame_colour": only if they ask for a frame colour (natural = natural wood); empty otherwise. A frame colour on its own is not a change to the print: if they also approve, the intent is "approve"; if not, it's "question" with a reply confirming the colour.${formatOf(order).framed ? '' : ' (This order has no frame, so leave frame_colour empty and explain that in the reply.)'}
 "needs_decision" = anything the policies don't cover or that needs the owner (refund or compensation after approval, complaints, cancellation after printing, legal or data requests, anything you're unsure of).` }],
   });
   const c = await parseJson(env, text);
@@ -122,7 +123,7 @@ Classify the email and draft a reply. JSON only:
 
   // Frame colour (black as standard; white or natural wood on request): stored with the delivery details for Prodigi.
   const colour = String(c.frame_colour || '').toLowerCase();
-  if (order.product === 'framed' && ['black', 'white', 'natural'].includes(colour) && !['printing', 'shipped', 'delivered', 'cancelled'].includes(order.status)) {
+  if (formatOf(order).framed && ['black', 'white', 'natural'].includes(colour) && !['printing', 'shipped', 'delivered', 'cancelled'].includes(order.status)) {
     const ship = JSON.parse(order.ship_json || '{}');
     if (ship.frame_colour !== colour) {
       ship.frame_colour = colour;
@@ -187,6 +188,7 @@ House Almanac`,
     });
     return;
   }
+  if (c.intent === 'approve' && isDigital(order)) return; // nothing to approve or print: they already have the file
   if (c.intent === 'approve' && ['proof_sent', 'needs_attention'].includes(order.status) && order.file_key) {
     await updateOrder(env, order.id, { status: 'approved' });
     try {
@@ -200,6 +202,14 @@ House Almanac`,
       await alert(env, `Prodigi order failed for ${order.id}`, e.message);
       await sendMail(env, { to: m.from, orderId: order.id, subject: `Re: ${m.subject}`, text: `Hi ${firstName(order.name)},\n\nThank you, approved. We're sending it to print now and will email tracking as soon as it ships.\n\nBest wishes,\nReece\nHouse Almanac` });
     }
+    return;
+  }
+  if (c.intent === 'changes' && isDigital(order) && ['file_sent', 'digital_ready', 'needs_attention', 'revising'].includes(order.status)) {
+    const rev = (order.revision || 0) + 1;
+    if (rev > 4) return escalate(env, m, order, 'This digital order has already had 4 free revisions. Suggest making this change one more time, or ask what they need.');
+    await updateOrder(env, order.id, { revision: rev, change_notes: c.change_request, status: 'revising' });
+    await startOrderWorkflow(env, order.id, 'revise', rev);
+    await sendMail(env, { to: m.from, orderId: order.id, subject: `Re: ${m.subject}`, text: `Hi ${firstName(order.name)},\n\nThanks, we're making those changes now and will email you the new file shortly.\n\nBest wishes,\nReece\nHouse Almanac` });
     return;
   }
   if (c.intent === 'changes' && ['proof_sent', 'needs_attention', 'revising'].includes(order.status)) {

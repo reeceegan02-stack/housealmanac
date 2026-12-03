@@ -18,6 +18,7 @@ h2{font-size:16px;font-weight:600;margin:0 0 2px}
 .meta{font-size:13px;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 button{font:inherit;font-size:14px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button:hover{border-color:var(--muted)}
+select{font:inherit;font-size:14px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
 .tile,.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
 .tile .lab{font-size:13px;color:var(--muted)}
@@ -138,6 +139,22 @@ details summary{cursor:pointer;color:var(--muted)}
   </section>
 
   <section class="card">
+    <h2>Products</h2>
+    <p class="sub">Everything on sale, and a way to check each one end to end. A check order uses made-up sample details, runs through the real system (research, artwork, automatic check), emails nobody and prints nothing. It takes about five minutes; press Refresh to see the result.</p>
+    <div class="scroll" style="max-height:260px"><table class="wide"><thead><tr><th>Format</th><th class="num">Price</th><th>On sale</th><th class="num">Print cost</th></tr></thead><tbody id="formats"></tbody></table></div>
+    <div class="tools" style="margin-top:12px;flex-wrap:wrap;gap:8px">
+      <select id="t-edition" aria-label="Print"></select>
+      <select id="t-format" aria-label="Format"></select>
+      <select id="t-style" aria-label="Style"><option value="heritage">Heritage</option><option value="modern">Modern</option><option value="midnight">Midnight</option><option value="sage">Sage</option></select>
+      <button id="t-run" type="button">Make a check order</button>
+      <button id="t-all" type="button">Check every print</button>
+      <button id="t-quote" type="button">Check print costs</button>
+      <span class="sub" id="t-msg" style="margin:0"></span>
+    </div>
+    <div class="scroll" style="max-height:260px;margin-top:10px"><table class="wide"><thead><tr><th>Made</th><th>Order</th><th>Print</th><th>Format</th><th>Result</th><th>Artwork</th></tr></thead><tbody id="tests"></tbody></table></div>
+  </section>
+
+  <section class="card">
     <h2>Who we've emailed</h2>
     <p class="sub">Every estate agency contacted, newest first.</p>
     <div class="tools"><input id="search" type="search" placeholder="Search agency, area, status or email" aria-label="Search agencies"><span class="sub" id="ag-count" style="margin:0"></span></div>
@@ -166,7 +183,7 @@ details summary{cursor:pointer;color:var(--muted)}
   var STATUS = { emailed: 'Emailed', followed_up: 'Followed up', interested: 'Interested', replied: 'Replied', sample_in_progress: 'Sample on its way', customer: 'Paying customer', opted_out: 'Said no thanks', bounced: 'Email bounced', new: 'Found, not yet emailed', unverified: 'Found, no verified email' };
   var INTENT = { interested: 'Interested', not_interested: 'No thanks', office_print_yes: 'Yes to the office print', office_print_changes: 'Wants changes to the print', sample_with_details: 'Sent details for a sample', free_print_request: 'Asked for a free print', question: 'Asked a question', out_of_office: 'Out of office', unsubscribe: 'Unsubscribe', approve: 'Approved a proof', changes: 'Asked for changes', enquiry: 'Asked a question', thanks: 'Said thanks', needs_decision: 'Passed to Reece', other: 'Other reply', cancel: 'Cancelled' };
   var GOOD = { interested: 1, replied: 1, sample_in_progress: 1, customer: 1 }, BAD = { opted_out: 1, bounced: 1 };
-  var ORDER_STATUS = { proof_sent: 'Proof sent', approved: 'Approved', printing: 'Printing', shipped: 'On its way', delivered: 'Delivered', cancelled: 'Cancelled', refunded: 'Refunded', needs_attention: 'Needs attention', researching: 'Being made', revising: 'Being revised', new: 'Being made', awaiting_payment: 'Awaiting payment' };
+  var ORDER_STATUS = { proof_sent: 'Proof sent', approved: 'Approved', printing: 'Printing', shipped: 'On its way', delivered: 'Delivered', cancelled: 'Cancelled', refunded: 'Refunded', needs_attention: 'Needs attention', researching: 'Being made', revising: 'Being revised', new: 'Being made', awaiting_payment: 'Awaiting payment', file_sent: 'File sent', digital_ready: 'File ready' };
   var SOURCE = { stripe: 'Website', etsy: 'Etsy', voucher: 'Gift voucher', 'agent-sample': 'Agency sample', 'agent-proof': 'Agency', agent: 'Agency' };
   var D = null, q = '';
 
@@ -252,6 +269,7 @@ details summary{cursor:pointer;color:var(--muted)}
   }
 
   function render() {
+    try { drawProducts(); } catch (e) {}
     var k = D.kpis || {}, a = D.ads_totals;
     var spent = +k.spent_gbp || 0, rev = +k.revenue_gbp || 0;
     set('k-revenue', gbp(rev)); set('k-orders', int(k.paid_orders));
@@ -289,6 +307,36 @@ details summary{cursor:pointer;color:var(--muted)}
       q ? 'No agency matches that search.' : 'No agencies emailed yet.');
   }
 
+  function drawProducts() {
+    var P = D.products || { formats: [], editions: [] }, quote = (P.quote && P.quote.rows) || [];
+    var cost = {}; quote.forEach(function (r) { cost[r.sku] = r.ok ? gbp(r.total) : 'not available'; });
+    var fb = $('formats'); fb.replaceChildren();
+    P.formats.forEach(function (f) {
+      var tr = el('tr'); tr.append(el('td', null, f.label), el('td', 'num', gbp0(f.price_gbp)), el('td', null, f.live ? 'Yes' : 'Not yet'), el('td', 'num', f.sku ? (cost[f.sku] || '—') : 'none'));
+      fb.append(tr);
+    });
+    var se = $('t-edition'), sf = $('t-format');
+    if (!se.options.length) {
+      P.editions.forEach(function (e) { var o = el('option', null, e.name); o.value = e.key; se.append(o); });
+      P.formats.forEach(function (f) { var o = el('option', null, f.label); o.value = f.key; sf.append(o); });
+      sf.value = 'unframed';
+    }
+    var tb = $('tests'); tb.replaceChildren();
+    if (!(D.tests || []).length) return empty(tb, 'No check orders yet.', 6);
+    D.tests.forEach(function (t) {
+      var tr = el('tr'), art = el('td');
+      if (t.proof) { var a = el('a', null, 'View'); a.href = t.proof; a.target = '_blank'; a.rel = 'noopener'; art.append(a); }
+      if (t.file) { var b = el('a', null, 'Full size'); b.href = t.file; b.target = '_blank'; b.rel = 'noopener'; art.append(document.createTextNode(t.proof ? ' · ' : ''), b); }
+      var res = t.status === 'proof_sent' || t.status === 'file_sent' || t.status === 'digital_ready' ? 'Passed' : t.status === 'needs_attention' ? 'Problem: ' + (t.notes || '') : 'Being made';
+      tr.append(el('td', null, t.at.replace('T', ' ')), el('td', null, t.id), el('td', null, t.edition), el('td', null, t.format), el('td', null, res), art);
+      tb.append(tr);
+    });
+  }
+  function act(body, done) {
+    return fetch('/dashboard/action', { method: 'POST', headers: { 'x-dash-key': key, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); }).then(done).catch(function () { set('t-msg', 'That did not work. Try again.'); });
+  }
+
   function load() {
     $('refresh').disabled = true;
     fetch('/dashboard/data', { headers: { 'x-dash-key': key }, cache: 'no-store' }).then(function (r) {
@@ -302,6 +350,22 @@ details summary{cursor:pointer;color:var(--muted)}
   if (!key) { $('locked').hidden = false; return; }
   $('app').hidden = false;
   $('refresh').addEventListener('click', load);
+  $('t-run').addEventListener('click', function () {
+    set('t-msg', 'Starting…');
+    act({ action: 'test_order', edition: $('t-edition').value, format: $('t-format').value, style: $('t-style').value }, function (d) { set('t-msg', d.ok ? 'Started ' + d.order + '. Refresh in about five minutes.' : (d.error || 'Not started.')); load(); });
+  });
+  $('t-all').addEventListener('click', function () {
+    var list = [['classic', 'unframed', 'heritage'], ['childhood', 'unframed', 'sage'], ['thenandnow', 'digital', 'modern'], ['ourstory', 'framed', 'heritage'], ['thenandnow', 'unframed', 'midnight']], i = 0, ids = [];
+    set('t-msg', 'Starting ' + list.length + ' check orders…');
+    (function next() {
+      if (i >= list.length) { set('t-msg', 'Started ' + ids.join(', ') + '. Refresh in about ten minutes.'); return load(); }
+      var x = list[i++]; act({ action: 'test_order', edition: x[0], format: x[1], style: x[2] }, function (d) { if (d.ok) ids.push(d.order); next(); });
+    })();
+  });
+  $('t-quote').addEventListener('click', function () {
+    set('t-msg', 'Asking the printer…');
+    act({ action: 'quote' }, function (d) { set('t-msg', d.ok ? 'Print costs updated.' : (d.error || 'Not available.')); load(); });
+  });
   $('search').addEventListener('input', function (e) { q = e.target.value.trim().toLowerCase(); drawAgencies(); });
   var rt = null; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(drawCharts, 150); });
   setInterval(function () { if (!document.hidden) load(); }, 5 * 60 * 1000);

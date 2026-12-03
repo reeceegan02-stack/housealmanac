@@ -40,6 +40,8 @@
       a.href += (a.href.indexOf('?') < 0 ? '?' : '&') + 'client_reference_id=g-' + id;
     }
   }
+  // The order form sends the same id with its checkout request (only for visitors who accepted cookies).
+  window.haClickId = function () { var ok = null; try { ok = localStorage.getItem('ha_consent'); } catch (e) {} return ok === 'granted' ? clickId() : null; };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tagLinks); else tagLinks();
   window.addEventListener('pageshow', tagLinks);
 

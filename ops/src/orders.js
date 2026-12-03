@@ -9,12 +9,13 @@ export async function createOrder(env, o) {
   }
   const id = newId();
   const t = now();
-  await env.DB.prepare(`INSERT INTO orders (id, created_at, updated_at, source, external_ref, email, name, product, amount_pence, address, message, move_in, style, ship_json, status)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'new')`)
+  await env.DB.prepare(`INSERT INTO orders (id, created_at, updated_at, source, external_ref, email, name, product, amount_pence, address, message, move_in, style, ship_json, status, edition, extra_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'new', ?, ?)`)
     .bind(id, t, t, o.source, o.external_ref || null, o.email || null, o.name || null, o.product || 'framed', o.amount_pence || 0,
-      o.address || '', o.message || '', o.move_in || '', o.style || 'heritage', o.ship_json || '{}')
+      o.address || '', o.message || '', o.move_in || '', o.style || 'heritage', o.ship_json || '{}',
+      o.edition && o.edition !== 'classic' ? o.edition : null, o.extra_json || null)
     .run();
-  await logEvent(env, id, 'order_created', { source: o.source, product: o.product, amount: o.amount_pence });
+  await logEvent(env, id, 'order_created', { source: o.source, product: o.product, edition: o.edition || 'classic', amount: o.amount_pence });
   await startOrderWorkflow(env, id, 'new', 0);
   return { id, ...o, status: 'new', isNew: true };
 }

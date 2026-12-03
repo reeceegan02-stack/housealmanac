@@ -1,5 +1,6 @@
 // Prodigi print-on-demand API (v4).
 // Unframed moved from EMA 200gsm (GLOBAL-FAP-A3) to Hahnemühle Photo Rag 308gsm cotton on 20 Nov 2026: it survives the tube better.
+import { skuFor, isDigital } from './products.js';
 const SKUS = { framed: 'GLOBAL-CFP-A3', unframed: 'GLOBAL-HPR-A3' };
 
 function base(env) { return env.PRODIGI_BASE || 'https://api.prodigi.com/v4.0'; }
@@ -24,8 +25,9 @@ export async function productAttributes(env, sku) {
 }
 
 export async function createPrintOrder(env, order, imageUrl) {
+  if (isDigital(order)) throw new Error(`Order ${order.id} is a digital file: nothing to print`);
   const ship = JSON.parse(order.ship_json || '{}');
-  const sku = SKUS[order.product] || SKUS.framed;
+  const sku = skuFor(order.product);
   const attrsAvail = await productAttributes(env, sku);
   // Specify every attribute the product has: the chosen frame colour, otherwise its only/first option.
   const attributes = {};

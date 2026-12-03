@@ -38,10 +38,14 @@ export default {
         const key = decodeURIComponent(p.slice(3));
         const obj = await env.FILES.getWithMetadata(key, 'arrayBuffer');
         if (!obj.value) return new Response('Not found', { status: 404 });
-        return new Response(obj.value, { headers: { 'content-type': obj.metadata?.type || 'application/octet-stream', 'cache-control': 'private, max-age=3600' } });
+        const dl = (url.searchParams.get('dl') || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 80); // ?dl=<name> downloads instead of opening
+        return new Response(obj.value, { headers: { 'content-type': obj.metadata?.type || 'application/octet-stream', 'cache-control': 'private, max-age=3600', ...(dl ? { 'content-disposition': `attachment; filename="${dl}"` } : {}) } });
       }
 
       if (p === '/stripe/webhook' && req.method === 'POST') return stripeWebhook(req, env, ctx);
+      // Order form on housealmanac.co.uk/order (all editions and formats) → Stripe Checkout (CORS).
+      if (p === '/buy' || p === '/buy/catalogue') { await ensureSchema(env); const b = await import('./buy.js'); return p === '/buy' ? b.buy(req, env) : b.catalogue(req); }
+      if (p === '/dashboard/action' && req.method === 'POST') { await ensureSchema(env); const d = await import('./dashboard.js'); return d.dashboardAction(req, env); }
       if (p === '/voucher/redeem') return redeemVoucher(req, env); // from housealmanac.co.uk/redeem (CORS)
       if (p === '/hit') { await ensureSchema(env); const m = await import('./metrics.js'); return m.recordHit(req, env); } // cookieless page-view count from the website
       // Reece's private dashboard: the page is static; its data needs the key from his secret link (see dashboard.js).

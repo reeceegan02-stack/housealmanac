@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order your print — House Almanac</title>
+<meta name="description" content="Order a personalised House Almanac map print: your home's history, the street where you grew up, your street then and now, or the three places that made you. Framed, unframed or as a digital file.">
+<link rel="canonical" href="https://housealmanac.co.uk/order">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Lora:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#f6f1e7;--card:#fffdf8;--ink:#2a241e;--soft:#62584c;--rule:#ddd2bf;--brick:#9c3f2a;--brick-d:#7e3120;--bad:#a12a1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 Inter,system-ui,sans-serif}
+a{color:var(--brick)}
+header{border-bottom:1px solid var(--rule)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.wrap{max-width:760px;margin:0 auto;padding:0 20px}
+.logo{font:700 20px Lora,serif;color:var(--ink);text-decoration:none}
+header a.small{font-size:15px;color:var(--ink);text-decoration:none}
+h1{font:700 clamp(32px,5vw,44px)/1.15 Lora,serif;margin:44px 0 10px}
+.lead{color:var(--soft);font-size:18px;margin:0 0 26px}
+form,.done{background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:26px}
+fieldset{border:0;padding:0;margin:0 0 22px}
+legend{font:700 19px Lora,serif;margin-bottom:10px;padding:0}
+label{display:block;font-size:14.5px;font-weight:600;margin:12px 0 5px}
+label span{font-weight:400;color:var(--soft)}
+input,select,textarea{width:100%;font:16px Inter,system-ui,sans-serif;color:var(--ink);background:#fff;border:1.5px solid var(--rule);border-radius:10px;padding:11px 12px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--brick);outline-offset:1px;border-color:var(--brick)}
+input.code{font-size:20px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.check{display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0 0}
+.check input{width:20px;height:20px}
+.hint{font-size:13.5px;color:var(--soft);margin-top:5px}
+.btn{display:inline-block;background:var(--brick);color:#fff;border:0;cursor:pointer;padding:14px 26px;border-radius:999px;font:600 17px Inter,system-ui,sans-serif}
+.btn:hover{background:var(--brick-d)}.btn[disabled]{opacity:.6;cursor:wait}
+.err{display:none;background:#fbe9e5;border:1px solid #e3b4aa;color:var(--bad);border-radius:10px;padding:12px 14px;margin:0 0 18px;font-weight:500}
+.bad{border-color:var(--bad)}
+.done{display:none}.done h2{font:700 26px Lora,serif;margin:0 0 8px}
+.note{font-size:14px;color:var(--soft);margin:22px 0 60px}
+.pick{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}
+.pick label{display:flex;gap:10px;align-items:flex-start;margin:0;padding:12px 14px;border:1.5px solid var(--rule);border-radius:12px;background:#fff;cursor:pointer;font-weight:600}
+.pick label small{display:block;font-weight:400;color:var(--soft);font-size:13.5px;line-height:1.4;margin-top:2px}
+.pick input{width:18px;height:18px;margin-top:3px;flex:0 0 auto}
+.pick label:has(input:checked){border-color:var(--brick);box-shadow:0 0 0 1.5px var(--brick)}
+.pick .amt{margin-left:auto;font:700 17px Lora,serif;white-space:nowrap}
+.place{border-top:1px solid var(--rule);padding-top:6px;margin-top:14px}
+.place:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.row3{display:grid;grid-template-columns:2fr 1fr;gap:0 16px}
+[hidden]{display:none !important}
+@media (max-width:600px){.pick,.row3{grid-template-columns:1fr}}
+@media (max-width:600px){.row2{grid-template-columns:1fr}}
+</style>
+<script src="/ads.js" async></script></head>
+<body>
+<header><div class="wrap"><a class="logo" href="/">House Almanac</a><a class="small" href="/#prints">The prints</a></div></header>
+<main class="wrap">
+<h1>Order your print</h1>
+<p class="lead">Choose your print, tell us the place, and pay securely by card. Homes and places in England and Wales.</p>
+
+<form id="f" novalidate>
+  <div class="err" id="err" role="alert"></div>
+  <fieldset>
+    <legend>1. Which print?</legend>
+    <div class="pick" id="editions">
+      <label><input type="radio" name="edition" value="classic" checked><span>House History<small>The story of your home: old map, today's map, street history, timeline and sales.</small></span></label>
+      <label><input type="radio" name="edition" value="childhood"><span>Where You Grew Up<small>The same print, written about the street and the years a family called it home.</small></span></label>
+      <label><input type="radio" name="edition" value="thenandnow"><span>Then &amp; Now<small>Your street twice, large: as it was mapped around 1900, and as it is today.</small></span></label>
+      <label><input type="radio" name="edition" value="ourstory"><span>Our Story<small>Three places that made you, such as where you met, got engaged and first lived.</small></span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>2. How would you like it?</legend>
+    <div class="pick" id="formats"></div>
+    <div id="frameRow" hidden><label for="frame">Frame colour</label>
+      <select id="frame" name="frame"><option value="black">Black</option><option value="white">White</option><option value="natural">Natural wood</option></select></div>
+    <div class="hint" id="formatHint"></div>
+  </fieldset>
+
+  <fieldset id="homeBox">
+    <legend id="homeLegend">3. The home</legend>
+    <label for="address" id="addressLabel">House number, street and postcode</label>
+    <input id="address" name="address" autocomplete="off" placeholder="e.g. 14 Anita Street, Manchester M4 5DG">
+    <div class="hint">England and Wales. This is the home the print is about; we ask where to deliver it at the next step.</div>
+    <div id="moveRow"><label for="move_in">Year you (or they) moved in <span>(optional)</span></label><input id="move_in" name="move_in" inputmode="numeric" maxlength="4" placeholder="e.g. 2025" style="max-width:180px"></div>
+    <div id="grewRow" hidden>
+      <label for="names_c">Who grew up there? <span>(optional, e.g. "Sam" or "the Taylor family")</span></label><input id="names_c" maxlength="60">
+      <div class="row2">
+        <div><label for="from_year">Lived there from <span>(year, optional)</span></label><input id="from_year" name="from_year" inputmode="numeric" maxlength="4" placeholder="e.g. 1984"></div>
+        <div><label for="to_year">Until <span>(year, optional)</span></label><input id="to_year" name="to_year" inputmode="numeric" maxlength="4" placeholder="e.g. 2002"></div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset id="storyBox" hidden>
+    <legend>3. Your three places</legend>
+    <label for="names_s">Names for the title</label><input id="names_s" maxlength="40" placeholder="e.g. Sam &amp; Alex">
+    <div class="place"><div class="row3"><div><label for="p1_label">Place 1 is…</label><input id="p1_label" maxlength="40" value="Where we met"></div><div><label for="p1_year">Year <span>(optional)</span></label><input id="p1_year" maxlength="12" placeholder="e.g. 2014"></div></div>
+      <label for="p1_address">Venue or street, and town or postcode</label><input id="p1_address" maxlength="200" placeholder="e.g. The Marble Arch, Rochdale Road, Manchester"></div>
+    <div class="place"><div class="row3"><div><label for="p2_label">Place 2 is…</label><input id="p2_label" maxlength="40" value="Where we got engaged"></div><div><label for="p2_year">Year <span>(optional)</span></label><input id="p2_year" maxlength="12"></div></div>
+      <label for="p2_address">Venue or street, and town or postcode</label><input id="p2_address" maxlength="200"></div>
+    <div class="place"><div class="row3"><div><label for="p3_label">Place 3 is…</label><input id="p3_label" maxlength="40" value="Our first home"></div><div><label for="p3_year">Year <span>(optional)</span></label><input id="p3_year" maxlength="12"></div></div>
+      <label for="p3_address">Venue or street, and town or postcode</label><input id="p3_address" maxlength="200"></div>
+    <div class="hint">Change the three headings to anything you like: "Where we married", "Where Ella was born". Places in England and Wales. Each is shown on the Ordnance Survey map of around 1900, with a circle on the spot.</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>4. Make it yours</legend>
+    <label for="style">Style</label>
+    <select id="style" name="style"><option value="heritage">Heritage: warm paper, sepia maps</option><option value="modern">Modern: crisp white, black-line maps</option><option value="midnight">Midnight: deep navy, cream maps</option><option value="sage">Sage: soft green, terracotta</option></select>
+    <div class="hint"><a href="/#styles" target="_blank" rel="noopener">See the four styles</a></div>
+    <label for="message">Message for the print <span>(optional, up to 3 short lines)</span></label>
+    <textarea id="message" name="message" rows="3" maxlength="160" placeholder="e.g. Welcome home, Sam &amp; Alex.&#10;With love, Mum &amp; Dad"></textarea>
+  </fieldset>
+  <button class="btn" id="go" type="submit">Continue to payment</button>
+  <div class="hint" id="after" style="margin-top:12px"></div>
+</form>
+
+<p class="note">Questions? Email <a href="mailto:hello@housealmanac.co.uk">hello@housealmanac.co.uk</a>. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/returns">Returns</a></p>
+</main>
+<script>
+(function () {
+  var OPS = 'https://housealmanac-ops.reeceegan02.workers.dev';
+  // Shown until the live list loads (and if it can't): the formats on sale and their prices.
+  var FORMATS = { framed: { label: 'Framed A3, ready to hang', pence: 8900, framed: true, physical: true }, unframed: { label: 'Unframed A3 print', pence: 3900, physical: true }, digital: { label: 'Digital file to print yourself', pence: 1900 } };
+  var NOTES = { framed: 'Classic wooden frame, free UK delivery in 3–5 working days after you approve your proof.', unframed: 'Heavyweight 308gsm cotton art paper, posted rolled in a sturdy tube. Free UK delivery.', 'framed-a2': 'Large (42 × 59.4 cm) in a classic wooden frame. Free UK delivery.', 'unframed-a2': 'Large (42 × 59.4 cm) on heavyweight art paper, posted rolled. Free UK delivery.', digital: 'A print-ready A3 image by email, usually within a few hours. Nothing is posted.' };
+  var $ = function (id) { return document.getElementById(id); };
+  var f = $('f'), err = $('err'), go = $('go');
+  var q = {}; try { new URLSearchParams(location.search).forEach(function (v, k) { q[k] = v; }); } catch (e) {}
+  function val(name) { var r = f.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : ''; }
+  function gbp(p) { return '£' + (p % 100 ? (p / 100).toFixed(2) : p / 100); }
+  function drawFormats(keep) {
+    var box = $('formats'), chosen = keep || val('format') || q.f || 'framed'; if (!FORMATS[chosen]) chosen = Object.keys(FORMATS)[0];
+    box.textContent = '';
+    Object.keys(FORMATS).forEach(function (k) {
+      var F = FORMATS[k], l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('span'), sm = document.createElement('small'), a = document.createElement('span');
+      i.type = 'radio'; i.name = 'format'; i.value = k; i.checked = k === chosen;
+      s.textContent = F.label.replace(', black classic frame', ', ready to hang').replace(', classic frame', ''); sm.textContent = NOTES[k] || ''; s.appendChild(sm);
+      a.className = 'amt'; a.textContent = gbp(F.pence);
+      l.appendChild(i); l.appendChild(s); l.appendChild(a); box.appendChild(l);
+    });
+    sync();
+  }
+  function sync() {
+    var e = val('edition'), k = val('format'), F = FORMATS[k] || {};
+    $('storyBox').hidden = e !== 'ourstory'; $('homeBox').hidden = e === 'ourstory';
+    $('moveRow').hidden = e !== 'classic'; $('grewRow').hidden = e !== 'childhood';
+    $('homeLegend').textContent = e === 'childhood' ? '3. The home they grew up in' : e === 'thenandnow' ? '3. The street' : '3. The home';
+    $('frameRow').hidden = !F.framed;
+    $('after').textContent = F.physical
+      ? 'Next: secure payment and your delivery address. We email a proof within 2 working days, and nothing is printed until you approve it.'
+      : 'Next: secure payment. Your file arrives by email, usually within a few hours, and changes are free.';
+    go.textContent = 'Continue to payment' + (F.pence ? ' · ' + gbp(F.pence) : '');
+  }
+  f.addEventListener('change', sync);
+  if (q.e) { var r = f.querySelector('input[name="edition"][value="' + String(q.e).replace(/[^a-z]/g, '') + '"]'); if (r) r.checked = true; }
+  drawFormats();
+  fetch(OPS + '/buy/catalogue').then(function (r) { return r.json(); }).then(function (c) {
+    if (c && c.formats && Object.keys(c.formats).length) { FORMATS = c.formats; drawFormats(val('format')); }
+    if (c && c.editions) [].forEach.call(f.querySelectorAll('input[name="edition"]'), function (i) { if (!c.editions[i.value]) i.closest('label').hidden = true; });
+  }).catch(function () {});
+
+  function show(msg, field) {
+    err.textContent = msg; err.style.display = 'block';
+    [].forEach.call(f.querySelectorAll('.bad'), function (x) { x.classList.remove('bad'); });
+    var map = { names: val('edition') === 'ourstory' ? 'names_s' : 'names_c' };
+    var el = field && $(map[field] || field);
+    if (el && el.tagName) { el.classList.add('bad'); el.focus(); } else { err.scrollIntoView({ block: 'center' }); }
+  }
+  f.addEventListener('submit', function (ev) {
+    ev.preventDefault(); err.style.display = 'none';
+    var e = val('edition'), b = { edition: e, format: val('format'), frame: $('frame').value, style: $('style').value, message: $('message').value };
+    if (e === 'ourstory') {
+      b.names = $('names_s').value;
+      [1, 2, 3].forEach(function (i) { ['label', 'address', 'year'].forEach(function (k) { b['p' + i + '_' + k] = $('p' + i + '_' + k).value; }); });
+    } else {
+      b.address = $('address').value;
+      if (e === 'classic') b.move_in = $('move_in').value;
+      if (e === 'childhood') { b.names = $('names_c').value; b.from_year = $('from_year').value; b.to_year = $('to_year').value; }
+    }
+    try { if (window.haClickId) { var g = window.haClickId(); if (g) b.gclid = g; } } catch (x) {}
+    go.disabled = true;
+    fetch(OPS + '/buy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d && d.ok && d.url) { location.href = d.url; } else { go.disabled = false; show((d && d.error) || 'Sorry, something went wrong. Please try again.', d && d.field); } })
+      .catch(function () { go.disabled = false; show('Sorry, we couldn\'t reach the payment page. Please check your connection and try again.'); });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 // Etsy Open API v3: OAuth (PKCE), new paid receipts -> orders, tracking back to Etsy.
 import { kvGet, kvSet, randomKey, logEvent, now } from './util.js';
 import { createOrder } from './orders.js';
+import { formatFromText, frameColourFromText, editionFromText, FORMATS } from './products.js';
+import { claude, MODELS, parseJson } from './claude.js';
 
 const API = 'https://openapi.etsy.com/v3/application';
 const SCOPES = 'transactions_r transactions_w shops_r listings_r';
@@ -91,17 +93,45 @@ export async function pollEtsy(env) {
     const framing = pick(/framing|format/) || (tx.title || '');
     const address = pick(/address|postcode/) || matchLine(personal, /address|postcode/) || [rc.first_line, rc.second_line, rc.city, rc.zip].filter(Boolean).join(', ');
     const message = pick(/message/) || matchLine(personal, /message/) || '';
-    const style = pick(/style|colour|color/) || 'heritage';
+    const style = pick(/style/) || matchLine(personal, /style/) || 'heritage';
+    // Edition comes from the listing's SKU (HA-GREWUP, HA-THENNOW, HA-OURSTORY; anything else is the classic print).
+    const edition = /^HA-/i.test(tx.sku || '') ? editionFromText(tx.sku) : 'classic';
+    const product = tx.is_digital ? 'digital' : formatFromText(framing);
+    const shipTo = { name: rc.name, line1: rc.first_line, line2: rc.second_line, city: rc.city, county: rc.state, postcode: rc.zip, country: rc.country_iso, etsy_receipt: rc.receipt_id };
+    if (FORMATS[product]?.framed) shipTo.frame_colour = frameColourFromText(framing);
+    let fields = { address, message, move_in: (message.match(/\b(19|20)\d{2}\b/) || [''])[0], extra_json: null };
+    if (edition === 'childhood' || edition === 'ourstory') {
+      // These listings ask for more than an address, in one free-text box: read it into fields.
+      try { fields = await parsePersonalisation(env, edition, personal || vars.map(v => `${v.name}: ${v.value}`).join('\n'), fields); }
+      catch (e) { await logEvent(env, null, 'etsy_personalisation_error', { receipt: rc.receipt_id, error: String(e.message).slice(0, 200) }); }
+    }
     await createOrder(env, {
       source: 'etsy', external_ref: ref, email: rc.buyer_email || null, name: rc.name,
-      product: /unframed/i.test(framing) ? 'unframed' : 'framed',
+      product, edition,
       amount_pence: Math.round((rc.grandtotal?.amount || 0) * 100 / (rc.grandtotal?.divisor || 100)),
-      address, message, move_in: (message.match(/\b(19|20)\d{2}\b/) || [''])[0], style,
-      ship_json: JSON.stringify({ name: rc.name, line1: rc.first_line, line2: rc.second_line, city: rc.city, county: rc.state, postcode: rc.zip, country: rc.country_iso, etsy_receipt: rc.receipt_id }),
+      address: fields.address, message: fields.message, move_in: fields.move_in, extra_json: fields.extra_json, style: fields.style_hint || style,
+      ship_json: JSON.stringify(shipTo),
     });
     created++;
   }
   return { created };
+}
+
+// Turn the buyer's free-text personalisation into order fields for the Where You Grew Up and Our Story listings.
+async function parsePersonalisation(env, edition, text, fallback) {
+  const want = edition === 'ourstory'
+    ? `{"names": "the names for the title, e.g. Sam & Alex", "places": [{"label": "what the place is to them, e.g. Where we met", "address": "venue or street and town/postcode, exactly as given", "year": "year or date if given, else empty"}], "message": "their message for the print, else empty", "style": "heritage|modern|midnight|sage if they chose one, else empty"}`
+    : `{"address": "house number, street and postcode of the home, exactly as given", "names": "who grew up there, if given", "from_year": "first year the family lived there (4 digits) or empty", "to_year": "last year (4 digits) or empty", "message": "their message for the print, else empty", "style": "heritage|modern|midnight|sage if they chose one, else empty"}`;
+  const { text: reply } = await claude(env, { model: MODELS.fast, maxTokens: 700, messages: [{ role: 'user', content: `An Etsy buyer filled in the personalisation box for a personalised map print. Copy what they wrote into this JSON shape. Do not add, guess or correct anything; use empty strings for anything they did not give. JSON only.\n\nShape: ${want}\n\nWhat they wrote:\n"""${String(text).slice(0, 1500)}"""` }] });
+  const d = await parseJson(env, reply);
+  const s = (v, n = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  if (edition === 'ourstory') {
+    const places = (Array.isArray(d.places) ? d.places : []).map(p => ({ label: s(p.label, 40), address: s(p.address), year: s(p.year, 12) })).filter(p => p.address).slice(0, 3);
+    return { address: places.map(p => p.address).join(' / ').slice(0, 480) || fallback.address, message: s(d.message, 160) || fallback.message, move_in: '',
+      extra_json: JSON.stringify({ names: s(d.names, 40), places }), ...(s(d.style, 12) ? { style_hint: s(d.style, 12) } : {}) };
+  }
+  return { address: s(d.address) || fallback.address, message: s(d.message, 160) || fallback.message, move_in: '',
+    extra_json: JSON.stringify({ names: s(d.names, 60), from_year: s(d.from_year, 4), to_year: s(d.to_year, 4) }) };
 }
 
 function matchLine(text, re) {

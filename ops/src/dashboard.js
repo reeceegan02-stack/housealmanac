@@ -3,7 +3,8 @@
 // (HMAC, so rotating ADMIN_KEY revokes the link), travels in the URL fragment (never sent to a server or logged), and the page
 // keeps it in that browser's localStorage and sends it as a header. The data is read-only and never cached.
 import { DASH_HTML } from './dashboard-html.js';
-import { kvGet } from './util.js';
+import { kvGet, fileUrl, logEvent } from './util.js';
+import { FORMATS, EDITIONS } from './products.js';
 
 export async function dashKey(env) {
   if (!env.ADMIN_KEY) return null;
@@ -66,6 +67,13 @@ export async function dashboardData(req, env) {
       FROM events WHERE kind = 'agent_mail' ORDER BY id DESC LIMIT 30`),
   ]);
 
+  // Product check orders (made from the Products card below): newest first, with links to the finished artwork.
+  const tests = (await all(`SELECT id, substr(created_at, 1, 16) AS at, coalesce(edition, 'classic') AS edition, product, status, notes, proof_key, file_key
+      FROM orders WHERE source = 'test' ORDER BY created_at DESC LIMIT 12`)).map(t => ({ id: t.id, at: t.at, edition: EDITIONS[t.edition]?.name || t.edition, format: FORMATS[t.product]?.short || t.product,
+    status: t.status, notes: t.notes, proof: t.proof_key ? fileUrl(env, t.proof_key) : null, file: t.file_key ? fileUrl(env, t.file_key) : null }));
+  const products = { formats: Object.entries(FORMATS).map(([k, f]) => ({ key: k, label: f.label, price_gbp: f.pence / 100, sku: f.sku, live: f.live })),
+    editions: Object.entries(EDITIONS).map(([k, e]) => ({ key: k, name: e.name, live: e.live })), quote: JSON.parse(await kvGet(env, 'prodigi_quote') || 'null') };
+
   // Google Ads: the hourly report the Ads account posts (per day, per campaign).
   let ads_daily = [], ads_totals = null, ads_at = null;
   try {
@@ -88,6 +96,53 @@ export async function dashboardData(req, env) {
     at: new Date().toISOString(), budget_gbp: 2000, ads_cap_gbp: 280, ads_report_at: ads_at,
     ledger_synced_at: await kvGet(env, 'ledger_synced_at'),
     kpis, emails_daily, funnel, ads_daily, ads_totals, views_daily, top_pages, etsy, ledger, spend_by_supplier, agencies, orders,
-    replies,
+    replies, tests, products,
   }), { headers: { ...HEAD, 'content-type': 'application/json' } });
+}
+
+
+// The two things the dashboard can do (same key as the data): make a product check order and price-check print SKUs.
+// A check order uses the fictional sample details, goes through the real pipeline, emails nobody and prints nothing.
+const SAMPLE = {
+  address: '14 Anita Street, Ancoats, Manchester M4 5DG',
+  message: 'Welcome home, Sam & Alex.\nMay your story here be a happy one.',
+  extra: {
+    classic: null,
+    childhood: { names: 'Sam', from_year: '1984', to_year: '2002' },
+    thenandnow: null,
+    ourstory: { names: 'Sam & Alex', places: [
+      { label: 'Where we met', address: 'The Marble Arch, 73 Rochdale Road, Manchester M4 4HY', year: '2014' },
+      { label: 'Where we got engaged', address: 'Heaton Park, Prestwich, Manchester M25 2SW', year: '2019' },
+      { label: 'Our first home', address: '14 Anita Street, Ancoats, Manchester M4 5DG', year: '2021' }] },
+  },
+  messages: { childhood: 'For Sam, who learned to ride a bike on this street.\nWith love, Mum & Dad', ourstory: 'Three places, one story.\nHappy anniversary, with all my love.' },
+};
+
+export async function dashboardAction(req, env) {
+  const want = await dashKey(env);
+  const out = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...HEAD, 'content-type': 'application/json' } });
+  if (!same(req.headers.get('x-dash-key') || '', want || '')) return out(403, { error: 'locked' });
+  const b = await req.json().catch(() => ({}));
+  if (b.action === 'test_order') {
+    const edition = EDITIONS[b.edition] ? b.edition : 'classic', format = FORMATS[b.format] ? b.format : 'unframed';
+    const style = ['heritage', 'modern', 'midnight', 'sage'].includes(b.style) ? b.style : 'heritage';
+    const recent = await env.DB.prepare(`SELECT count(*) n FROM orders WHERE source = 'test' AND created_at >= ?`).bind(new Date(Date.now() - 3600e3).toISOString()).first();
+    if (recent.n >= 12) return out(429, { error: 'Twelve check orders in the last hour: wait a little before making more.' });
+    const { createOrder } = await import('./orders.js');
+    const extra = SAMPLE.extra[edition];
+    const o = await createOrder(env, { source: 'test', external_ref: null, email: null, name: 'Sam Sample', product: format, edition, amount_pence: 0,
+      address: edition === 'ourstory' ? extra.places.map(p => p.address).join(' / ') : SAMPLE.address, message: SAMPLE.messages[edition] || SAMPLE.message,
+      move_in: edition === 'classic' ? '2025' : '', style, ship_json: '{}', extra_json: extra ? JSON.stringify(extra) : null });
+    return out(200, { ok: true, order: o.id });
+  }
+  if (b.action === 'quote') {
+    const { quoteSkus } = await import('./prodigi.js');
+    const skus = [...new Set([...Object.values(FORMATS).map(f => f.sku).filter(Boolean), ...(Array.isArray(b.skus) ? b.skus : [])])].slice(0, 12);
+    const quote = { at: new Date().toISOString(), rows: await quoteSkus(env, skus) };
+    const { kvSet } = await import('./util.js');
+    await kvSet(env, 'prodigi_quote', JSON.stringify(quote));
+    await logEvent(env, null, 'prodigi_quote', quote.rows.map(r => ({ sku: r.sku, ok: r.ok, total: r.total })));
+    return out(200, { ok: true, quote });
+  }
+  return out(400, { error: 'unknown action' });
 }

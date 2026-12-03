@@ -1,5 +1,6 @@
 // Outbound email from hello@housealmanac.co.uk (Cloudflare Email Service) and message templates.
 import { AGENT_UNFRAMED } from './pricing.js';
+import { EDITIONS, editionKey, isDigital, productLabel } from './products.js';
 import { BRAND, esc, base64ToBytes, logEvent } from './util.js';
 
 // inlineImage: { bytes, filename, url } shows the picture in the email body (cid) and adds a "view it online" link,
@@ -75,12 +76,14 @@ export function orderReceivedEmail(order) {
     subject: `Your House Almanac order ${order.id}`,
     text: `Hi ${firstName(order.name)},
 
-Thank you for your order. We've started researching ${order.address.split(',').slice(0, 2).join(',')}.
+Thank you for your order. We've started researching ${order.edition === 'ourstory' ? 'your three places' : order.address.split(',').slice(0, 2).join(',')}.
 
-You'll get a proof by email within 2 working days. Check it carefully, then reply "approved" or tell us what to change. Nothing is printed until you approve it.
+${isDigital(order)
+  ? `Your print will arrive by email as a print-ready A3 file, usually within a few hours and always within 2 working days. If you'd like anything changed once you've seen it, just reply and we'll change it free of charge.`
+  : `You'll get a proof by email within 2 working days. Check it carefully, then reply "approved" or tell us what to change. Nothing is printed until you approve it.`}
 
 Order: ${order.id}
-Print: ${order.product === 'framed' ? 'Framed A3, black frame' : 'Unframed A3 print'}
+Print: ${EDITIONS[editionKey(order)].name} · ${productLabel(order)}
 Style: ${cap(order.style || 'Heritage')}
 
 ${sig}`,
@@ -108,6 +111,24 @@ ${order.source === 'partner-proof'
   : `If it's right, just reply "approved" and we'll print and dispatch it${order.source === 'agent-sample' ? ' to your branch' : ''}. If you'd like changes, reply and tell us what to change.`}${order.source && order.source.startsWith('agent-') ? `
 
 Tip: reply with your logo attached and a link to your Google reviews page, and we'll add them to the print with a QR code.` : ''}
+
+${sig}`,
+  };
+}
+
+// Digital orders: the finished file, straight after the automatic check (no proof step; changes are free).
+export function digitalEmail(order, data, revision, fileLink) {
+  return {
+    subject: `${revision ? 'Your updated print' : 'Your print is ready'} [${order.id}]`,
+    text: `Hi ${firstName(order.name)},
+
+${revision ? 'Here is your updated House Almanac print with your changes.' : `Your House Almanac print for ${data.title} is ready.`}
+
+Download it here: ${fileLink}
+
+It's a print-ready A3 image (297 × 420 mm at 300 dpi). It prints well at A3 or A2 at any print shop or online printer, and at A4 on a home printer. The link works for 90 days, so please save the file.
+
+If you spot anything you'd like changed (a name, the message, a detail in the text), just reply and tell us. Changes are free and we'll send a new file.
 
 ${sig}`,
   };

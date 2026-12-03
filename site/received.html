@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thank you — House Almanac</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Lora:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#f6f1e7;--card:#fffdf8;--ink:#2a241e;--soft:#62584c;--rule:#ddd2bf;--brick:#9c3f2a;--brick-d:#7e3120;--bad:#a12a1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 Inter,system-ui,sans-serif}
+a{color:var(--brick)}
+header{border-bottom:1px solid var(--rule)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.wrap{max-width:760px;margin:0 auto;padding:0 20px}
+.logo{font:700 20px Lora,serif;color:var(--ink);text-decoration:none}
+header a.small{font-size:15px;color:var(--ink);text-decoration:none}
+h1{font:700 clamp(32px,5vw,44px)/1.15 Lora,serif;margin:44px 0 10px}
+.lead{color:var(--soft);font-size:18px;margin:0 0 26px}
+form,.done{background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:26px}
+fieldset{border:0;padding:0;margin:0 0 22px}
+legend{font:700 19px Lora,serif;margin-bottom:10px;padding:0}
+label{display:block;font-size:14.5px;font-weight:600;margin:12px 0 5px}
+label span{font-weight:400;color:var(--soft)}
+input,select,textarea{width:100%;font:16px Inter,system-ui,sans-serif;color:var(--ink);background:#fff;border:1.5px solid var(--rule);border-radius:10px;padding:11px 12px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--brick);outline-offset:1px;border-color:var(--brick)}
+input.code{font-size:20px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.check{display:flex;gap:10px;align-items:center;font-weight:500;margin:6px 0 0}
+.check input{width:20px;height:20px}
+.hint{font-size:13.5px;color:var(--soft);margin-top:5px}
+.btn{display:inline-block;background:var(--brick);color:#fff;border:0;cursor:pointer;padding:14px 26px;border-radius:999px;font:600 17px Inter,system-ui,sans-serif}
+.btn:hover{background:var(--brick-d)}.btn[disabled]{opacity:.6;cursor:wait}
+.err{display:none;background:#fbe9e5;border:1px solid #e3b4aa;color:var(--bad);border-radius:10px;padding:12px 14px;margin:0 0 18px;font-weight:500}
+.bad{border-color:var(--bad)}
+.done{display:none}.done h2{font:700 26px Lora,serif;margin:0 0 8px}
+.note{font-size:14px;color:var(--soft);margin:22px 0 60px}
+.pick{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}
+.pick label{display:flex;gap:10px;align-items:flex-start;margin:0;padding:12px 14px;border:1.5px solid var(--rule);border-radius:12px;background:#fff;cursor:pointer;font-weight:600}
+.pick label small{display:block;font-weight:400;color:var(--soft);font-size:13.5px;line-height:1.4;margin-top:2px}
+.pick input{width:18px;height:18px;margin-top:3px;flex:0 0 auto}
+.pick label:has(input:checked){border-color:var(--brick);box-shadow:0 0 0 1.5px var(--brick)}
+.pick .amt{margin-left:auto;font:700 17px Lora,serif;white-space:nowrap}
+.place{border-top:1px solid var(--rule);padding-top:6px;margin-top:14px}
+.place:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.row3{display:grid;grid-template-columns:2fr 1fr;gap:0 16px}
+[hidden]{display:none !important}
+@media (max-width:600px){.pick,.row3{grid-template-columns:1fr}}
+@media (max-width:600px){.row2{grid-template-columns:1fr}}
+</style>
+<script src="/ads.js" async></script></head>
+<body>
+<header><div class="wrap"><a class="logo" href="/">House Almanac</a><a class="small" href="/">Home</a></div></header>
+<main class="wrap">
+<h1>Thank you, your order is in.</h1>
+<p class="lead" id="what">We've started work on your print. You'll have an email from us in the next few minutes with your order number.</p>
+<div class="done" style="display:block">
+  <p id="next" style="margin-top:0">We'll email your proof within 2 working days. Check it, ask for any changes, and reply "approved" when you're happy. Nothing is printed until then.</p>
+  <p style="margin:0">If nothing arrives, check your spam folder or email <a href="mailto:hello@housealmanac.co.uk">hello@housealmanac.co.uk</a>.</p>
+</div>
+<p class="note"><a href="/">Back to House Almanac</a></p>
+</main>
+<script>try{if(/[?&]f=digital/.test(location.search))document.getElementById('next').textContent='Your print will arrive by email as a print-ready A3 file, usually within a few hours and always within 2 working days. If you would like anything changed once you have seen it, just reply to that email: changes are free.';}catch(e){}</script>
+</body>
+</html>
