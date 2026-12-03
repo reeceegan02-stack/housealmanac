@@ -44,6 +44,9 @@ export default {
       if (p === '/stripe/webhook' && req.method === 'POST') return stripeWebhook(req, env, ctx);
       if (p === '/voucher/redeem') return redeemVoucher(req, env); // from housealmanac.co.uk/redeem (CORS)
       if (p === '/hit') { await ensureSchema(env); const m = await import('./metrics.js'); return m.recordHit(req, env); } // cookieless page-view count from the website
+      // Reece's private dashboard: the page is static; its data needs the key from his secret link (see dashboard.js).
+      if (p === '/dashboard' || p === '/dashboard/') { const d = await import('./dashboard.js'); return d.dashboardPage(); }
+      if (p === '/dashboard/data') { await ensureSchema(env); const d = await import('./dashboard.js'); return d.dashboardData(req, env); }
       // Google Ads monitor (a script inside the Ads account loads its code here, reports stats, picks up commands).
       // Agent unframed option: stable link in emails → fresh Stripe Checkout.
       const payM = p.match(/^\/pay\/(HA-[A-Z0-9]{4,12})\/(unframed|framed)$/);
