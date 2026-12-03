@@ -1,6 +1,7 @@
 # House Almanac — operating manual for Claude
 
-House Almanac sells personalised A3 house-history prints (https://housealmanac.co.uk).
+House Almanac sells personalised map prints about homes and places (https://housealmanac.co.uk): the House History print plus, from 3 Dec 2026,
+Where You Grew Up, Then & Now and Our Story, each framed, unframed or as a digital file.
 Owner: Reece Egan-Sheath, sole trader, Manchester. Claude runs the business; Reece only signs in, approves and pays.
 Goal set by Reece: grow towards £1m/yr revenue.
 Standing approvals from Reece (9 Nov 2026): "full control" of marketing, orders, website and changes; he wants nothing to do with day-to-day.
@@ -44,6 +45,33 @@ apology sent with the cancellation; D1 status cancelled.
 | Unframed A3 | £39 | GLOBAL-HPR-A3 (Hahnemühle Photo Rag 308gsm cotton, from 20 Nov; was FAP EMA 200gsm) | £21.66 (£12 + £6.05 Evri next day + VAT; Prodigi quote 20 Nov) |
 | Framed A3, black classic | £89 | GLOBAL-CFP-A3 (no mount, acrylic) | £51.66 (£32 + £11.05 DPD + VAT; Prodigi quote 20 Nov) |
 | Estate agent completion gift | £75, then £65 (code AGENCY10 after first paid order) | as above | never below £65; always paid up front |
+| Unframed A2 (large) | £55 | GLOBAL-HPR-A2 | £28.86 (Prodigi quote 3 Dec) |
+| Framed A2 (large), classic | £129 | GLOBAL-CFP-A2 | £63.66 (Prodigi quote 3 Dec) |
+| Digital file (A3 JPG, 300 dpi, by email) | £19 | none | £0 (about 25p of research) |
+
+**Range from 3 Dec 2026 (Reece: "let's do them all and make sure they all work with all the automation").** Catalogue in `ops/src/products.js`:
+an order has a FORMAT (`product`: framed, unframed, framed-a2, unframed-a2, digital) and an EDITION (`edition`, null = classic):
+- classic "House History" (the original) · childhood "Where You Grew Up" (same layout; research told who grew up there and which years,
+  `extra_json` {names, from_year, to_year}) · thenandnow "Then & Now" (two large maps at the same scale, captions only, 3 searches,
+  `compose-editions.js`) · ourstory "Our Story" (three places on the c.1900 map with a circle on each, `extra_json.places`
+  [{label, address, year}], workflow `runTrio`). All editions cost the same and come in every format and the four styles.
+- **Order form**: housealmanac.co.uk/order (`site/order.html`, `?e=<edition>&f=<format>`) → POST /buy (`ops/src/buy.js`) → Stripe Checkout
+  with every detail in session metadata (`ha_form=1`) → webhook → order. Nothing is stored before payment. Success page /received
+  (no Google Ads tag: sales are counted by the import route, the form passes the click id). The two old payment links still work for the classic print.
+- **Digital**: no proof step. After the automatic check (strict: a failed vision check holds it) the buyer is emailed a download link
+  (`/f/<key>?dl=name.jpg`), status `file_sent`. A reply asking for a change re-runs it free (max 4) and sends a new file. Never goes to Prodigi.
+  Terms section 10 covers it (no cancellation once sent unless faulty). A2 prints use the same 3508px file (212 dpi at A2).
+- **Etsy mapping** (`etsy.js`): edition from the listing SKU (HA-GREWUP, HA-THENNOW, HA-OURSTORY; anything else classic), format and frame
+  colour from the "Format" variation text, digital from `is_digital`. Where You Grew Up and Our Story personalisation text is read into
+  fields by the fast model. **Etsy digital is NOT hands-off**: Etsy has no API for adding a file to a made-to-order digital order, so the
+  worker makes the file and emails hello@ "ACTION NEEDED (1 minute): add the file to Etsy order …" (upload in Shop Manager).
+- **Checks**: dashboard → Products card → "Check every print" makes test orders with the fictional sample details through the real pipeline
+  (emails nobody, prints nothing; about 30p of research each) and "Check print costs" asks Prodigi for live quotes (POST /dashboard/action,
+  same key as the dashboard). All five checks passed on 3 Dec. `marketing/samples.txt` + the "Fetch samples" GitHub Action copy finished
+  check-order artwork into `marketing/samples/` (the only way to see artwork from a cloud session: the container can't reach the worker).
+  Tests: `cd ops && npm ci && node test/compose.test.mjs && node test/editions.test.mjs`.
+- Not yet proven with real money: a paid order-form checkout end to end (checkout creation is tested live; the paid → order step is unit-tested).
+
 Stripe payment links: framed https://buy.stripe.com/4gM14p7UJfBSffW9512wU00 · unframed https://buy.stripe.com/00waEZ1wlblC5Fm3KH2wU01
 Christmas: last order date 9 December (site banner switches to vouchers after that, and hides after 25 Dec).
 Gift vouchers (9 Nov): framed £89 https://buy.stripe.com/28EcN74IxdtKebS2GD2wU03 · unframed £39 https://buy.stripe.com/6oUdRb0shfBSffW1Cz2wU04
