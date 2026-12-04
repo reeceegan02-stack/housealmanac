@@ -103,7 +103,7 @@ Please check:
 - anything in the story or timeline you know to be different
 
 ${order.source === 'partner-proof'
-  ? `It's yours to keep and share as a digital file. If you'd like it printed and framed (black frame, ready to hang, £89 delivered), just reply "yes" and I'll send a link. If you'd like anything changed, tell me what.`
+  ? `It's yours to keep, with our compliments. When you're happy with it, reply "approved" and I'll email you the full-size print-ready file, free. If you'd rather have it printed and framed (black frame, ready to hang, £89 delivered), reply "framed" instead. If you'd like anything changed, tell me what.`
   : order.source === 'agent-preview'
   ? `If you're happy with it, just reply "yes" and we'll frame it for your branch. If you'd like anything else changed, reply and tell us what.`
   : order.source === 'agent-proof'

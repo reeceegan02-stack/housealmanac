@@ -4,7 +4,7 @@
 // Both are A3 portrait pages (297 x 420 mm) rendered by render.js exactly like the classic print.
 import { esc } from './util.js';
 import { nlsTileUrl } from './geo.js';
-import { THEMES, normaliseStyle, frameMap, tileLayer, histTileAlts, streetSvg, homeMarker, MM } from './compose.js';
+import { THEMES, normaliseStyle, frameMap, tileLayer, histTileAlts, streetSvg, homeMarker, MM, dedupeDots } from './compose.js';
 
 const DEV = 3508 / 1123;
 const SIX_INCH = (z, x, y) => `https://mapseries-tilesets.s3.amazonaws.com/os/6inchsecond/${z}/${x}/${y}.png`;
@@ -74,7 +74,7 @@ window.__fit = function(){
 
 function top(data) {
   return `<div class="abs eyebrow" style="left:16mm;top:15mm">The House Almanac</div>
-<div class="abs label" style="right:16mm;top:15.4mm;text-align:right">${esc(data.header_right || '')}</div>
+<div class="abs label" style="right:16mm;top:15.4mm;text-align:right">${esc(dedupeDots(data.header_right))}</div>
 <div class="abs rule" style="left:16mm;right:16mm;top:20mm"></div>
 <h1 class="abs" id="title" style="left:16mm;top:25mm">${esc(data.title)}</h1>
 <div class="abs sub" style="left:16mm;top:45mm;max-width:250mm">${esc(data.subtitle || '')}</div>`;

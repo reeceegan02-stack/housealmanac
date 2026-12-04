@@ -3,6 +3,10 @@ import qrcode from 'qrcode-generator';
 import { esc, BRAND } from './util.js';
 import { project, metersPerPixel, haversine, nlsTileUrl } from './geo.js';
 
+// 'Tarvin · Tarvin · CH3' (a village that is its own town): drop repeated parts of a ' · ' label.
+export const dedupeDots = (s) => String(s || '').split(/\s*·\s*/).map(x => x.trim())
+  .filter((x, i, a) => x && a.findIndex(y => y.toLowerCase() === x.toLowerCase()) === i).join(' · ');
+
 export const MM = 96 / 25.4; // CSS px per mm
 
 export const THEMES = {
@@ -282,7 +286,7 @@ p.body:first-of-type::first-letter{font-family:'Lora',serif;font-weight:700;floa
 <style>${theme.css}</style>
 </head><body>
 <div class="abs eyebrow" style="left:16mm;top:15mm">The House Almanac</div>
-<div class="abs label" style="right:16mm;top:15.4mm;text-align:right">${esc(data.header_right)}</div>
+<div class="abs label" style="right:16mm;top:15.4mm;text-align:right">${esc(dedupeDots(data.header_right))}</div>
 <div class="abs rule" style="left:16mm;right:16mm;top:20mm"></div>
 <h1 class="abs" id="title" style="left:16mm;top:25mm">${esc(data.title)}</h1>
 <div class="abs sub" style="left:16mm;top:45mm;max-width:170mm">${esc(data.subtitle)}</div>

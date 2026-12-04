@@ -104,7 +104,7 @@ async function handleOrderMail(env, order, m) {
   const { text } = await claude(env, {
     model: MODELS.research, maxTokens: 1200,
     system: `You handle customer email for House Almanac. Business facts:\n${KB}\n\nWrite replies as Reece, warm and brief, British English, plain text, no markdown. Never promise anything outside the policies. If asked whether you are an AI, say replies are drafted with AI help and checked against our policies.`,
-    messages: [{ role: 'user', content: `Order ${order.id}: status "${order.status}", print "${EDITIONS[editionKey(order)].name}", format ${productLabel(order)}, address "${order.address}", customer ${order.name}.${isDigital(order) ? ' This is a DIGITAL order: the finished file was emailed as a download link, there is no proof to approve and nothing is posted. If they ask for a change to the print, the intent is "changes" (changes are free and we send a new file). If they simply say thanks or that they are happy, the intent is "thanks".' : ''}
+    messages: [{ role: 'user', content: `Order ${order.id}: status "${order.status}", print "${EDITIONS[editionKey(order)].name}", format ${productLabel(order)}, address "${order.address}", customer ${order.name}, personal message on the print: ${order.message ? JSON.stringify(order.message) : 'none'}.${isDigital(order) ? ' This is a DIGITAL order: the finished file was emailed as a download link, there is no proof to approve and nothing is posted. If they ask for a change to the print, the intent is "changes" (changes are free and we send a new file). If they simply say thanks or that they are happy, the intent is "thanks".' : ''}${order.source === 'partner-proof' && isDigital(order) ? ' It is a COMPLIMENTARY print for a press contact or partner and they already have the free file. If they ask for it to be printed and framed and delivered (£89), the intent is "approve" with "wants_framed": true.' : ''}${order.source === 'partner-proof' && !isDigital(order) ? ' This is a COMPLIMENTARY print we offered a press contact or partner, no strings: the digital file is theirs free. If they approve it, or ask for the file or the free digital print, the intent is "approve" (we then email them the full-size file free). Set "wants_framed": true only if they clearly ask for it to be printed and framed and delivered (that costs them £89).' : ''}
 Email from ${m.from}, subject "${m.subject}", ${m.attachments.length} attachment(s):
 """${m.body}"""
 
@@ -113,8 +113,10 @@ Classify the email and draft a reply. JSON only:
  "suggested_answer": "for needs_decision: what you'd suggest Reece replies",
  "change_request": "if intent is changes: the exact changes requested to the print itself, else empty",
  "frame_colour": "black" | "white" | "natural" | "",
+ "wants_framed": true | false,
  "reply": "the reply to send (empty if intent is approve, changes or thanks, since those get standard replies)"}
 "approve" only if they clearly approve the proof as it is. If they approve but also ask for any change to the print, that's "changes".
+If they give new or corrected wording for their personal message, or names, that is a change to the print (even when it answers our question about the wording, and even if they also approve): intent "changes", with change_request quoting the exact new wording.
 "frame_colour": only if they ask for a frame colour (natural = natural wood); empty otherwise. A frame colour on its own is not a change to the print: if they also approve, the intent is "approve"; if not, it's "question" with a reply confirming the colour.${formatOf(order).framed ? '' : ' (This order has no frame, so leave frame_colour empty and explain that in the reply.)'}
 "needs_decision" = anything the policies don't cover or that needs the owner (refund or compensation after approval, complaints, cancellation after printing, legal or data requests, anything you're unsure of).` }],
   });
@@ -154,12 +156,24 @@ Classify the email and draft a reply. JSON only:
     }
   }
 
-  if (c.intent === 'approve' && order.source === 'partner-proof' && ['proof_sent', 'needs_attention'].includes(order.status) && order.file_key) {
-    // Free digital print for a press contact or partner: if they'd like it framed, send the £89 link; payment prints it.
+  if (c.intent === 'approve' && order.source === 'partner-proof' && !isDigital(order) && !c.wants_framed && ['proof_sent', 'needs_attention'].includes(order.status) && order.file_key) {
+    // Complimentary print for a press contact or partner (offered "no strings"): approving it sends the full-size file free.
+    // The order becomes a digital one, so the workflow delivers it with the download email (4 Dec: one went to £89 by mistake).
+    const rev = (order.revision || 0) + 1;
+    await updateOrder(env, order.id, { product: 'digital', revision: rev, status: 'revising', change_notes: '' });
+    await startOrderWorkflow(env, order.id, 'rerender', rev);
+    await sendMail(env, {
+      to: m.from, orderId: order.id, subject: m.subject.startsWith('Re:') ? m.subject : `Re: ${m.subject}`, fromName: 'Reece Egan-Sheath | House Almanac',
+      text: `Hi ${firstName(order.name)},\n\nWonderful. It's yours with our compliments, nothing to pay. The full-size print-ready file follows in a separate email in the next few minutes.\n\nIf you'd ever like it printed and framed (black frame, ready to hang, £89 delivered), just reply "framed".\n\nBest wishes,\nReece\nHouse Almanac`,
+    });
+    return;
+  }
+  if (c.intent === 'approve' && order.source === 'partner-proof' && (!isDigital(order) || c.wants_framed) && ['proof_sent', 'needs_attention', 'file_sent'].includes(order.status) && order.file_key) {
+    // They want it printed and framed: send the £89 link; payment prints it (so the order is framed again, not digital).
     const u = new URL(FRAMED_LINK);
     u.searchParams.set('client_reference_id', order.id);
     u.searchParams.set('prefilled_email', m.from);
-    await updateOrder(env, order.id, { status: 'awaiting_payment' });
+    await updateOrder(env, order.id, { status: 'awaiting_payment', product: 'framed' });
     await sendMail(env, {
       to: m.from, orderId: order.id, subject: m.subject.startsWith('Re:') ? m.subject : `Re: ${m.subject}`, fromName: 'Reece Egan-Sheath | House Almanac',
       text: `Hi,\n\nGreat. Framed (black frame, ready to hang) and delivered it's £89, here:\n${u}\n\nAt checkout, add where you'd like it delivered (we already have the print, so any other boxes can just repeat the street). As soon as it's paid it goes to print and arrives in 3 to 5 working days.\n\nBest wishes,\nReece\nHouse Almanac`,
