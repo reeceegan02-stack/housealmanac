@@ -128,14 +128,16 @@ All 6 Etsy listing descriptions updated 20 Nov: unframed = 308gsm Hahnemühle Ph
   Campaign "House history prints - Search UK" (id 24485609945) published 18 Nov: Search only, UK presence, Maximise clicks max CPC £0.80,
   campaign TOTAL budget £280 hard cap, 18 Nov–23 Dec, AI Max/auto assets off, 15 keywords, 22 negatives, 1 RSA, 4 sitelinks, 4 callouts.
   Bank ••50 verified 18 Nov; ad APPROVED and campaign SERVING (learning) 18 Nov 14:49. Never link the BICS (NW) Business Profile Google offers.
-  Billing in practice: automatic payments to Visa ••5781 (threshold charge £50 on 25 Nov; next 1 Dec or at £100). Log spend from Billing → Summary.
+  Billing in practice: automatic payments to Visa ••5781 (£57.50 in Nov incl. £50 threshold charge 25 Nov; £46.80 on 1 Dec; next 1 Jan or at £100).
+  Log spend from Billing → Summary (net cost to 4 Dec £130.62).
   **3 Dec: second ad group "Our Story - where we met maps"** → /our-story landing page, made by the monitor script from AD_GROUPS in
   ops/src/ads.js (Reece: "you are in charge"). Shares the £280 total, no extra spend. Confirmed 3 Dec 14:48 UTC: second ad live and APPROVED, no script
   errors (the report reads ads before the creation step, so a new ad shows one run later). Stop rule agreed with Reece's remit: £280 spent with no sale
   → Google Ads off in January. Reece said no to a digital listing on Etsy (3 Dec): digital stays website-only.
   **Advertiser verification** (Admin → Policy → Account), started by Reece 27 Nov: org questions + agency/client info done (he answered as an
   agency with himself as the client; disclosure reads "Ads funded by Reece Egan-Sheath", GB). Google review takes 1-10 days. EU political ads
-  question answered "No" 27 Nov (Reece said yes). Only the optional "who pays for your client's ads" task is left (not needed). Check result ~4 Dec.
+  question answered "No" 27 Nov (Reece said yes). Only the optional "who pays for your client's ads" task is left (not needed). VERIFIED: History shows
+  "Verification successful" for business, agency and client (27 Nov), checked 4 Dec. Nothing more needed.
   **Monitoring (no API keys), LIVE 18 Nov**: Google Ads script "House Almanac monitor" (Tools → Bulk actions → Scripts, id 12742311, authorised,
   Frequency: Hourly) is a 2-line loader that evals GET /ads/script.js (code in ops/src/ads.js): posts stats + search terms to POST /ads/report,
   applies commands from GET /ads/commands (negatives, pause/enable, offline conversions). Daily ops agent reviews search terms and queues negatives
@@ -238,8 +240,8 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
 - `ops/` cloud operations worker · `site/` website · `pipeline/` print templates and render scripts · `marketing/` mockups, Etsy listing, ad copy · `business/` pricing model, ledger, prospects.
 
 ## Budget tracker (£2,000 all-in, from 9 Nov 2026)
-Spent to 2 Dec: £292.57 in business/ledger.csv (domain £4.10, test print £15.48, Cloudflare £3.90/mo, Claude credit £18.60, samples 1-3 £124.26,
-Etsy £13.77 incl. £9.99 charged after the 2 Dec refund, Google Ads £112.46 to 2 Dec). Revenue: £0 (first order, £39 Etsy, refunded 2 Dec: Northern Ireland).
+Spent to 4 Dec: £311.18 in business/ledger.csv (domain £4.10, test print £15.48, Cloudflare £3.90/mo, Claude credit £18.60, samples 1-3 £124.26,
+Etsy £14.22 incl. £9.99 charged after the 2 Dec refund and 3 new listings £0.45, Google Ads £130.62 to 4 Dec). Revenue: £0 (first order, £39 Etsy, refunded 2 Dec: Northern Ireland).
 Claude: free $100 API credit to 24 Dec + $20 prepaid; top-up ($100, approved 18 Nov) not bought; next check 3 Dec. Org spend limit $200/month.
 Committed: 6 more free unframed samples × £21.66; Etsy Ads US$5/day cap to 9 Dec (actually ~£1/day); Google Ads up to £280 total to 23 Dec.
 Keep this line current; the weekly growth agent recomputes it from business/ledger.csv.

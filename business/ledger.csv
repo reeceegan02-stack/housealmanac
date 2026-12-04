@@ -14,3 +14,4 @@ date,type,supplier,description,amount_gbp,notes
 2026-12-01,cost,Prodigi,Free unframed office sample for an estate agency in York - sample 3 of 9 (Prodigi ord_14906339; HA-3S1I27; Photo Rag A3; quote price),21.66,
 2026-12-02,cost,Google Ads,"Search campaign spend 28 Nov-2 Dec (total to date £112.46 per the monitor script; £72.66 logged earlier)",39.80,"Billed automatically to Visa ending 5781"
 2026-12-03,cost,Etsy,"3 new Etsy listings at US$0.20 each: Then & Now (4631361041), Where You Grew Up (4631362897), Our Story (4631373482). Approved by Reece 3 Dec",0.45,"GBP approximate; billed through the Etsy payment account"
+2026-12-04,cost,Google Ads,"Search campaign spend to 4 Dec (net cost to date £130.62 per Billing → Summary: November £104.30 + December so far £26.32; £112.46 logged earlier)",18.16,"£104.30 charged to Visa ending 5781 so far (£57.50 in Nov, £46.80 on 1 Dec); £26.32 balance goes on the next automatic payment (1 Jan or at £100)"
