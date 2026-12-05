@@ -27,6 +27,7 @@ export async function runScheduled(event, env) {
   if (d.getUTCDay() === 1 && d.getUTCHours() === 9 && d.getUTCMinutes() < 30) jobs.push(weeklySummary(env)); // after the growth agent, so its plan is included
   if (d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'ops', d.toISOString().slice(0, 10)));
   if (d.getUTCDay() === 1 && d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'growth', d.toISOString().slice(0, 10)));
+  if (d.getUTCDay() === 0 && d.getUTCHours() === 19 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'improve', d.toISOString().slice(0, 10))); // weekly improvement review; Monday's code session ships it
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === 'rejected') await logEvent(env, null, 'cron_error', String(r.reason?.message || r.reason));
   try { await buildStatus(env); } catch (e) { await logEvent(env, null, 'cron_error', 'status: ' + e.message); }
@@ -148,6 +149,11 @@ export async function weeklySummary(env, { dry = false } = {}) {
   const samples = await samplesStatus(env);
   const growth = await one(`SELECT detail FROM events WHERE kind = 'agent_growth' ORDER BY id DESC LIMIT 1`);
   let growthNote = ''; try { growthNote = JSON.parse(growth?.detail || '{}').final || ''; } catch {}
+  // Weekly improvement review (Sunday evening) and what the Monday code session shipped from last week's list.
+  let imp = null; try { imp = JSON.parse(await kvGet(env, 'improve_report') || 'null'); } catch {}
+  const improveText = imp && imp.at > new Date(Date.now() - 4 * 86400e3).toISOString()
+    ? `Improving the business:\n${imp.shipped?.length ? `Changed last week: ${imp.shipped.join('; ')}.\n` : ''}${imp.experiment_verdicts?.length ? `Tests judged: ${imp.experiment_verdicts.map(v => `${v.experiment} (${v.verdict}: ${v.evidence})`).join('; ')}.\n` : ''}Fixing this week:\n${(imp.findings || []).filter(f => f.kind !== 'owner').slice(0, 3).map(f => `- ${f.change}`).join('\n')}\n\n`
+    : '';
   const ads = await adsSummary(env).catch(() => ({ connected: false }));
   const sys = await systemsCheck(env);
   const promoUsd = Number(await kvGet(env, 'claude_usd_promo') || 0), paidUsd = Number(await kvGet(env, 'claude_usd_paid') || 0);
@@ -155,6 +161,7 @@ export async function weeklySummary(env, { dry = false } = {}) {
   const needs = [
     ...failing.map(k => `${k} is failing: ${sys[k].error}`),
     ...attention.map(a => `order ${a.id} needs attention: ${a.notes || ''}`),
+    ...((imp && imp.at > new Date(Date.now() - 4 * 86400e3).toISOString() ? imp.findings || [] : []).filter(f => f.kind === 'owner').slice(0, 2).map(f => f.change)),
     ...(PREPAID_USD - paidUsd < 8 && new Date().toISOString().slice(0, 10) >= '2026-11-20' ? [`Claude credit: about $${Math.max(0, PREPAID_USD - paidUsd).toFixed(0)} left; a top-up needs your yes`] : []),
   ];
   const gbp = (p) => `£${(p / 100).toFixed(0)}`;
@@ -171,7 +178,7 @@ Interested so far: ${st.interested || 0}. Free office samples sent: ${samples.us
 
 Google Ads: ${ads.connected ? `£${ads.last_7d.spend.toFixed(2)} spent this week (${ads.last_7d.clicks} clicks, ${ads.last_7d.conversions} sales tracked); £${ads.total.spend.toFixed(2)} of the £${ads.cap_gbp} cap so far.` : 'monitor not reporting yet.'}
 
-${growthNote ? `Agent plan for this week:\n${growthNote.replace(/\*\*/g, '').slice(0, 1200)}\n\n` : ''}Running costs: Claude API about $${(promoUsd + paidUsd).toFixed(0)} used ($${promoUsd.toFixed(0)} of the free $100 until 24 Nov, then $${paidUsd.toFixed(0)} of about $${PREPAID_USD} credit: $20 prepaid + free $100 to 24 Dec).
+${improveText}${growthNote ? `Agent plan for this week:\n${growthNote.replace(/\*\*/g, '').slice(0, 1200)}\n\n` : ''}Running costs: Claude API about $${(promoUsd + paidUsd).toFixed(0)} used ($${promoUsd.toFixed(0)} of the free $100 until 24 Nov, then $${paidUsd.toFixed(0)} of about $${PREPAID_USD} credit: $20 prepaid + free $100 to 24 Dec).
 
 ${needs.length ? `Needs you:\n${needs.map(n => `- ${n}`).join('\n')}` : 'Nothing needs you this week.'}
 

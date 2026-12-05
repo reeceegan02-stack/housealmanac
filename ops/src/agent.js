@@ -4,6 +4,8 @@
 //  - Weekly growth agent (Mondays 07:00 UTC): reviews the estate-agent funnel and sets outreach volume.
 //    Since 23 Nov 2026 (Reece: no emailing law firms and the like, we're selling to estate agents) it no longer pitches
 //    press, gift guides, bloggers or partners, and it doesn't email Reece (its plan goes into the weekly update).
+//  - Weekly improvement reviewer (Sundays 19:00 UTC): ranks fixes and experiments from a week of evidence; the
+//    Monday Claude Code session (a scheduled task) ships them. See improveAgent below.
 // Both use a small set of tightly bounded tools. Code changes are out of scope for them (a Claude Code session
 // does those via GitHub).
 import { WorkflowEntrypoint } from 'cloudflare:workers';
@@ -155,6 +157,88 @@ Finish with a short plain-text note (under 120 words) for Reece's weekly update:
   });
 }
 
+// ---------- weekly improvement review (Sundays 19:00 UTC; added 5 Dec 2026) ----------
+// Reece asked whether the business improves itself. This reviewer reads a week of private evidence (inbox decisions,
+// escalations, print checks, agent replies, ads, site and Etsy views, orders) plus the improvement log in the repo,
+// and writes a ranked list of fixes and experiments. It changes nothing itself: the weekly Claude Code session
+// (scheduled task, Mondays) implements the code items and records them in business/improvements.md, and the Monday
+// update tells Reece what changed. The report is published in the public status snapshot, so it must hold no
+// personal data: everything it outputs is scrubbed as well.
+const IMPROVE_LOG_URL = 'https://raw.githubusercontent.com/reeceegan02-stack/housealmanac/main/business/improvements.md';
+
+async function improvementEvidence(env) {
+  const since = new Date(Date.now() - 7 * 86400e3).toISOString();
+  const since30 = new Date(Date.now() - 30 * 86400e3).toISOString();
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
+  const j = (s) => { try { return JSON.parse(s); } catch { return {}; } };
+  const cut = (s, n) => String(s ?? '').slice(0, n);
+  const inbox = (await all(`SELECT at, order_id, detail FROM events WHERE kind = 'inbox_classified' AND at >= ? ORDER BY id`, since))
+    .map(e => { const d = j(e.detail); return { at: e.at.slice(0, 16), order: e.order_id, intent: d.intent, change: cut(d.change_request, 160), suggested: cut(d.suggested_answer, 300) }; });
+  const general = (await all(`SELECT at, detail FROM events WHERE kind IN ('general_mail', 'escalated', 'inbox_error', 'owner_reply_sent') AND at >= ? ORDER BY id`, since))
+    .map(e => ({ at: e.at.slice(0, 16), d: cut(e.detail, 240) }));
+  const toReece = (await all(`SELECT at, json_extract(detail, '$.subject') AS subject FROM events WHERE kind = 'email_sent'
+    AND json_extract(detail, '$.to') LIKE 'hello@housealmanac.co.uk' AND at >= ? ORDER BY id`, since)).map(e => ({ at: e.at.slice(0, 16), subject: cut(e.subject, 160) }));
+  const agentReplies = (await all(`SELECT at, json_extract(detail, '$.intent') AS intent FROM events WHERE kind = 'agent_mail' AND at >= ?`, since30));
+  const sent = await all(`SELECT substr(at, 1, 10) AS day,
+      sum(CASE WHEN json_extract(detail, '$.subject') LIKE 'The history of %' OR json_extract(detail, '$.subject') LIKE 'A completion gift%' THEN 1 ELSE 0 END) AS first_emails,
+      sum(CASE WHEN json_extract(detail, '$.subject') LIKE 'Re: The history of %' OR json_extract(detail, '$.subject') LIKE 'Re: A completion gift%' THEN 1 ELSE 0 END) AS follow_ups,
+      count(*) AS all_emails
+    FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ? GROUP BY day ORDER BY day`, since30);
+  const problems = (await all(`SELECT at, kind, order_id, detail FROM events WHERE kind IN ('workflow_error', 'address_problem', 'alert', 'cron_error', 'bounce', 'buy_checkout_error', 'etsy_personalisation_error', 'ads_script_error', 'voucher_flow_error') AND at >= ? ORDER BY id DESC LIMIT 40`, since))
+    .map(e => ({ at: e.at.slice(0, 16), kind: e.kind, order: e.order_id, d: cut(e.detail, 200) }));
+  const qa = (await all(`SELECT at, order_id, detail FROM events WHERE kind = 'qa' AND at >= ? ORDER BY id DESC LIMIT 40`, since))
+    .map(e => { const d = j(e.detail); return { order: e.order_id, ok: d.qa?.ok, blocking: d.qa?.blocking || [], minor: (d.qa?.minor || []).map(x => cut(x, 160)) }; });
+  const orders = await all(`SELECT id, substr(created_at, 1, 10) AS day, source, product, edition, status, coalesce(amount_pence, 0) AS pence
+    FROM orders WHERE created_at >= ? AND source NOT IN ('test', 'agent-preview') ORDER BY created_at`, since30);
+  const prospects = await all(`SELECT status, count(*) AS n FROM prospects GROUP BY status`);
+  const views = await all(`SELECT path, sum(n) AS views FROM page_views WHERE day >= ? GROUP BY path ORDER BY views DESC LIMIT 20`, since.slice(0, 10));
+  const etsy = await all(`SELECT day, title, views, favourites FROM etsy_listing_stats WHERE day IN ((SELECT max(day) FROM etsy_listing_stats), (SELECT min(day) FROM etsy_listing_stats WHERE day >= ?)) ORDER BY day, title`, since.slice(0, 10));
+  let log = '';
+  try { const r = await fetch(IMPROVE_LOG_URL + '?t=' + Date.now(), { headers: { 'user-agent': 'housealmanac-ops' } }); if (r.ok) log = (await r.text()).slice(-9000); } catch { /* no log yet */ }
+  return { inbox, general, toReece, agentReplies, sent, problems, qa, orders, prospects, views, etsy, log,
+    ads: await adsDetailForAgent(env, scrub).catch(() => null), previous: await kvGet(env, 'improve_report') };
+}
+
+export async function improveAgent(env) {
+  const ev = await improvementEvidence(env);
+  const status = await buildStatus(env);
+  const { text } = await claude(env, {
+    model: MODELS.research, maxTokens: 5000,
+    system: `You are the weekly improvement reviewer for House Almanac. ${RULES}`,
+    messages: [{ role: 'user', content: `Goal: more paid orders at a profit, fewer mistakes, less of Reece's time. Revenue so far is close to nil, so be candid about what isn't working.
+
+Evidence from the last 7 days (30 for orders, emails and agent replies). PRIVATE: it may hold names and addresses, which must never appear in your output.
+${JSON.stringify(ev).slice(0, 60000)}
+
+Status snapshot: ${JSON.stringify(status).slice(0, 12000)}
+
+Do this:
+1. Mistakes: any reply that misread a customer, anything escalated to Reece that the system should have handled, prints with repeated check issues, orders that stalled. Name the cause and the fix.
+2. The sales funnel by channel (estate-agent email: emails → replies → samples → paid; Google Ads: clicks → orders; Etsy: views → orders; website pages). Where is it leaking most?
+3. Running experiments listed in the improvement log: verdict for each that has reached its end date or sample size (keep / revert / extend), with the numbers.
+4. Propose at most 6 changes, ranked by expected effect on paid orders or on mistakes avoided. Include at least one experiment: one change, the number that judges it, and when to judge it. Each must be doable by a code session (copy, prompts, logic, pages, listings, ads text) unless it truly needs Reece (a card charge or an account). Don't repeat items the log shows were already done unless they failed.
+5. "shipped": the items the log shows were done in the last 7 days, one short line each (empty if none).
+Never include names of people or businesses, emails, street addresses or postcodes. Order IDs and counts are fine.
+JSON only:
+{"summary": "2 sentences, numbers first",
+ "funnel": "one line per channel",
+ "shipped": ["..."],
+ "experiment_verdicts": [{"experiment": "...", "verdict": "keep|revert|extend", "evidence": "..."}],
+ "findings": [{"rank": 1, "area": "agents|inbox|prints|ads|etsy|website|orders|ops", "problem": "what happened, with numbers", "change": "the specific change to make", "kind": "code|owner", "experiment": "if it is a test: the metric and judge date, else empty"}]}` }],
+  });
+  const r = await parseJson(env, text);
+  const s = (x, n) => scrub(x, n);
+  const clean = {
+    at: new Date().toISOString(),
+    summary: s(r.summary, 400), funnel: s(r.funnel, 600),
+    shipped: (r.shipped || []).slice(0, 8).map(x => s(x, 200)),
+    experiment_verdicts: (r.experiment_verdicts || []).slice(0, 6).map(v => ({ experiment: s(v.experiment, 160), verdict: s(v.verdict, 20), evidence: s(v.evidence, 240) })),
+    findings: (r.findings || []).slice(0, 6).map((f, i) => ({ rank: f.rank || i + 1, area: s(f.area, 20), problem: s(f.problem, 360), change: s(f.change, 400), kind: f.kind === 'owner' ? 'owner' : 'code', experiment: s(f.experiment, 200) })),
+  };
+  await kvSet(env, 'improve_report', JSON.stringify(clean));
+  return { final: `${clean.summary}\n${clean.findings.map(f => `${f.rank}. [${f.area}] ${f.change}`).join('\n')}`, log: [] };
+}
+
 // Durable runner (agents can take several minutes).
 export class AgentWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -162,7 +246,7 @@ export class AgentWorkflow extends WorkflowEntrypoint {
     const which = event.payload?.agent;
     const res = await step.do(`run ${which}`, { retries: { limit: 1, delay: '5 minutes' }, timeout: '20 minutes' }, async () => {
       await ensureSchema(env);
-      const r = which === 'growth' ? await growthAgent(env) : await opsAgent(env);
+      const r = which === 'growth' ? await growthAgent(env) : which === 'improve' ? await improveAgent(env) : await opsAgent(env);
       await logEvent(env, null, `agent_${which}`, { final: String(r.final).slice(0, 1500), actions: r.log.slice(0, 30) });
       return { final: String(r.final).slice(0, 1500), actions: r.log.length };
     });

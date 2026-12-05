@@ -222,7 +222,12 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
     short funnel note that goes into the weekly update. No web search, no pitches, no emails to Reece (since 23 Nov).
     Press/gift-guide/blogger/partner pitches are OFF (outbox.js PITCHES_ON=false; anything still queued is cancelled): 32 went out 13-23 Nov.
     Pitch text under 200 chars or "undefined" is rejected (one went out blank to a conveyancer on 23 Nov). Notes appear in the snapshot (`agents`).
-  - Admin: POST /admin/agent/run {agent: ops|growth}, GET /admin/outbox.
+  - **Weekly improvement loop (5 Dec, Reece asked "have we set up continuous improvement?")**: the reviewer (improveAgent, Sundays 19:00 UTC)
+    reads a week of private evidence plus business/improvements.md and writes ranked fixes and experiments to kv improve_report
+    (scrubbed) → status.json `improvement` → the Ops status issue. The Monday update carries "Changed last week / Fixing this week".
+    The scheduled task "House Almanac weekly improvements" (Mondays about 11:15 UK, fresh Claude Code session, GitHub only) ships the
+    top items and logs every change and experiment in business/improvements.md. Changes nothing that costs money or needs Reece.
+  - Admin: POST /admin/agent/run {agent: ops|growth|improve}, GET /admin/outbox.
 - **Reece's dashboard (3 Dec)**: https://housealmanac-ops.reeceegan02.workers.dev/dashboard#k=<key> (ops/src/dashboard.js + dashboard.html;
   after editing the .html run `python3 ops/scripts/build-dashboard.py`). Key = first 32 hex of HMAC-SHA256(ADMIN_KEY, 'house-almanac-dashboard-v1'),
   so rotating ADMIN_KEY revokes the link; never commit the key. The page keeps the key in that browser, so /dashboard works after the first visit.
