@@ -5,6 +5,7 @@
 import { DASH_HTML } from './dashboard-html.js';
 import { kvGet, fileUrl, logEvent } from './util.js';
 import { FORMATS, EDITIONS } from './products.js';
+import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 
 export async function dashKey(env) {
   if (!env.ADMIN_KEY) return null;
@@ -27,8 +28,8 @@ export function dashboardPage() {
 }
 
 const OUT = `json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%'`;
-const FIRST = `(json_extract(detail, '$.subject') LIKE 'The history of %' OR json_extract(detail, '$.subject') LIKE 'A completion gift%')`;
-const FOLLOW = `(json_extract(detail, '$.subject') LIKE 'Re: The history of %' OR json_extract(detail, '$.subject') LIKE 'Re: A completion gift%')`;
+const FIRST = FIRST_SQL;
+const FOLLOW = FOLLOW_SQL;
 const PAID = `source NOT IN ('agent-preview', 'test', 'agent-sample') AND status NOT IN ('cancelled', 'refunded') AND coalesce(amount_pence, 0) > 0`;
 const isoAgo = (days) => new Date(Date.now() - days * 86400e3).toISOString();
 
@@ -96,7 +97,7 @@ export async function dashboardData(req, env) {
     at: new Date().toISOString(), budget_gbp: 2000, ads_cap_gbp: 280, ads_report_at: ads_at,
     ledger_synced_at: await kvGet(env, 'ledger_synced_at'),
     kpis, emails_daily, funnel, ads_daily, ads_totals, views_daily, top_pages, etsy, ledger, spend_by_supplier, agencies, orders,
-    replies, tests, products,
+    replies, tests, products, email_test: await emailTestResults(env).catch(() => null),
   }), { headers: { ...HEAD, 'content-type': 'application/json' } });
 }
 

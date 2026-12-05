@@ -4,8 +4,8 @@
 //  - Weekly growth agent (Mondays 07:00 UTC): reviews the estate-agent funnel and sets outreach volume.
 //    Since 23 Nov 2026 (Reece: no emailing law firms and the like, we're selling to estate agents) it no longer pitches
 //    press, gift guides, bloggers or partners, and it doesn't email Reece (its plan goes into the weekly update).
-//  - Weekly improvement reviewer (Sundays 19:00 UTC): ranks fixes and experiments from a week of evidence; the
-//    Monday Claude Code session (a scheduled task) ships them. See improveAgent below.
+//  - Improvement reviewer (every evening 19:00 UTC; Reece 5 Dec: "it should just be always looking"): ranks fixes and
+//    experiments from the last week of evidence; Claude Code sessions on Mondays and Thursdays ship them. See improveAgent.
 // Both use a small set of tightly bounded tools. Code changes are out of scope for them (a Claude Code session
 // does those via GitHub).
 import { WorkflowEntrypoint } from 'cloudflare:workers';
@@ -16,6 +16,7 @@ import { queueNegatives, adsDetailForAgent, ADS_CAP_GBP } from './ads.js';
 import { sendMail } from './mail.js';
 import { startOrderWorkflow } from './orders.js';
 import { KB } from './kb.js';
+import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -157,11 +158,11 @@ Finish with a short plain-text note (under 120 words) for Reece's weekly update:
   });
 }
 
-// ---------- weekly improvement review (Sundays 19:00 UTC; added 5 Dec 2026) ----------
+// ---------- improvement review (every evening 19:00 UTC; added 5 Dec 2026) ----------
 // Reece asked whether the business improves itself. This reviewer reads a week of private evidence (inbox decisions,
 // escalations, print checks, agent replies, ads, site and Etsy views, orders) plus the improvement log in the repo,
-// and writes a ranked list of fixes and experiments. It changes nothing itself: the weekly Claude Code session
-// (scheduled task, Mondays) implements the code items and records them in business/improvements.md, and the Monday
+// and writes a ranked list of fixes and experiments. It changes nothing itself: the Claude Code sessions
+// (scheduled task, Mondays and Thursdays) implement the code items and records them in business/improvements.md, and the Monday
 // update tells Reece what changed. The report is published in the public status snapshot, so it must hold no
 // personal data: everything it outputs is scrubbed as well.
 const IMPROVE_LOG_URL = 'https://raw.githubusercontent.com/reeceegan02-stack/housealmanac/main/business/improvements.md';
@@ -180,8 +181,8 @@ async function improvementEvidence(env) {
     AND json_extract(detail, '$.to') LIKE 'hello@housealmanac.co.uk' AND at >= ? ORDER BY id`, since)).map(e => ({ at: e.at.slice(0, 16), subject: cut(e.subject, 160) }));
   const agentReplies = (await all(`SELECT at, json_extract(detail, '$.intent') AS intent FROM events WHERE kind = 'agent_mail' AND at >= ?`, since30));
   const sent = await all(`SELECT substr(at, 1, 10) AS day,
-      sum(CASE WHEN json_extract(detail, '$.subject') LIKE 'The history of %' OR json_extract(detail, '$.subject') LIKE 'A completion gift%' THEN 1 ELSE 0 END) AS first_emails,
-      sum(CASE WHEN json_extract(detail, '$.subject') LIKE 'Re: The history of %' OR json_extract(detail, '$.subject') LIKE 'Re: A completion gift%' THEN 1 ELSE 0 END) AS follow_ups,
+      sum(CASE WHEN ${FIRST_SQL} THEN 1 ELSE 0 END) AS first_emails,
+      sum(CASE WHEN ${FOLLOW_SQL} THEN 1 ELSE 0 END) AS follow_ups,
       count(*) AS all_emails
     FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ? GROUP BY day ORDER BY day`, since30);
   const problems = (await all(`SELECT at, kind, order_id, detail FROM events WHERE kind IN ('workflow_error', 'address_problem', 'alert', 'cron_error', 'bounce', 'buy_checkout_error', 'etsy_personalisation_error', 'ads_script_error', 'voucher_flow_error') AND at >= ? ORDER BY id DESC LIMIT 40`, since))
@@ -195,7 +196,8 @@ async function improvementEvidence(env) {
   const etsy = await all(`SELECT day, title, views, favourites FROM etsy_listing_stats WHERE day IN ((SELECT max(day) FROM etsy_listing_stats), (SELECT min(day) FROM etsy_listing_stats WHERE day >= ?)) ORDER BY day, title`, since.slice(0, 10));
   let log = '';
   try { const r = await fetch(IMPROVE_LOG_URL + '?t=' + Date.now(), { headers: { 'user-agent': 'housealmanac-ops' } }); if (r.ok) log = (await r.text()).slice(-9000); } catch { /* no log yet */ }
-  return { inbox, general, toReece, agentReplies, sent, problems, qa, orders, prospects, views, etsy, log,
+  const emailTest = await emailTestResults(env).catch(() => null);
+  return { inbox, general, toReece, agentReplies, sent, problems, qa, orders, prospects, views, etsy, log, emailTest,
     ads: await adsDetailForAgent(env, scrub).catch(() => null), previous: await kvGet(env, 'improve_report') };
 }
 

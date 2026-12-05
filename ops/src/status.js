@@ -5,6 +5,7 @@ import { kvGet, kvSet, CODE_VERSION } from './util.js';
 import { systemsCheck } from './check.js';
 import { samplesStatus } from './outreach.js';
 import { adsSummary } from './ads.js';
+import { emailTestResults } from './variants.js';
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;
@@ -66,6 +67,7 @@ export async function buildStatus(env) {
       bounces_7d: (await one(`SELECT count(*) n FROM events WHERE kind = 'bounce' AND at >= ?`, since7)).n,
       emails_sent_7d: (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ?`, since7)).n,
       samples: await samplesStatus(env),
+      email_test: await emailTestResults(env).catch(() => null), // versions of the first email and their positive replies (variants.js)
     },
     inbox_7d: await q(`SELECT kind, count(*) n FROM events WHERE at >= ? AND (kind LIKE 'inbox%' OR kind IN ('general_mail','agent_mail','etsy_forward','owner_reply_sent')) GROUP BY kind`, since7),
     outbox: { sent: Number(await kvGet(env, 'outbox_sent_count') || 0),

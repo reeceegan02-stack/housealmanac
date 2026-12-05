@@ -74,6 +74,7 @@ const MIGRATIONS = [
   // Editions (classic, childhood, thenandnow, ourstory) and their extra order details (3 Dec 2026).
   `ALTER TABLE orders ADD COLUMN edition TEXT`,
   `ALTER TABLE orders ADD COLUMN extra_json TEXT`,
+  `ALTER TABLE prospects ADD COLUMN variant TEXT`, // email test version (variants.js), from 7 Dec 2026
   `CREATE TABLE IF NOT EXISTS vouchers (code TEXT PRIMARY KEY, created_at TEXT, session_id TEXT UNIQUE, product TEXT, amount_pence INTEGER, buyer_email TEXT, buyer_name TEXT, recipient TEXT, from_name TEXT, message TEXT, status TEXT, expires_at TEXT, emailed_at TEXT, pdf_key TEXT, redeemed_at TEXT, order_id TEXT)`,
 ];
 
@@ -123,7 +124,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-03.2';
+export const CODE_VERSION = '2026-12-05.1';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }

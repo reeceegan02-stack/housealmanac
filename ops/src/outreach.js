@@ -9,6 +9,7 @@ import { claude, MODELS, webSearchTool, parseJson } from './claude.js';
 import { kvGet, kvSet, now, logEvent, extractJson, ensureSchema, BRAND } from './util.js';
 import { sendMail } from './mail.js';
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
+import { pickVariant } from './variants.js';
 
 // Worked through in order; each run moves on to the next area when the pool runs low.
 export const AREAS = [
@@ -106,7 +107,40 @@ function officeOffer(env, order, offerFree, short = false) {
 const areaName = (p) => String(p.area || '').split(',')[0].trim() || 'your area';
 
 // First email with the agency's own office print attached (Reece's idea, 9 Nov 2026).
-export function officePreviewEmail(p, street, offerFree, env, order) {
+// Three versions are being tested from 7 Dec 2026 (variants.js): A is the original, B is short with one ask,
+// C has a curiosity subject and leads with the reviews benefit for agents. The follow-up replies in the same thread.
+export function officePreviewEmail(p, street, offerFree, env, order, variant = 'A') {
+  const sign = `Best wishes,
+Reece Egan-Sheath
+House Almanac · hello@housealmanac.co.uk · housealmanac.co.uk
+
+If this isn't for you, reply "no thanks" and I won't email again.`;
+  if (variant === 'B') return {
+    subject: `Your office on ${street}, around 1900`,
+    text: `Hi ${p.agency} team,
+
+I made this for your office: ${street} on the Ordnance Survey map from around 1900, the same spot today, and a short history of the street. It's below.
+
+${officeOffer(env, order, offerFree, true)}
+
+We make the same print for buyers' new homes as a completion gift, with your logo on it: ${AGENT_PRICES}. Details: https://housealmanac.co.uk/agents
+
+${sign}`,
+  };
+  if (variant === 'C') return {
+    subject: `What ${street} looked like around 1900`,
+    text: `Hi ${p.agency} team,
+
+Here's your office's street on the Ordnance Survey map from around 1900, next to the same spot today, with a short history. I made it as a print for you (below).
+
+Agents give these to buyers as a completion gift: the story of their new home, with your logo and a QR code to your reviews page. It goes on the wall, gets shown to every visitor, and the QR code makes leaving a review easy. ${AGENT_PRICES[0].toUpperCase() + AGENT_PRICES.slice(1)}.
+
+Send me a buyer's new address and I'll email you a free proof of their print first, so you can see it before ordering anything. Details: https://housealmanac.co.uk/agents
+
+${officeOffer(env, order, offerFree)}
+
+${sign}`,
+  };
   return {
     subject: `The history of ${street}, for ${p.agency}`,
     text: `Hi ${p.agency} team,
@@ -119,17 +153,14 @@ ${officeOffer(env, order, offerFree)}
 
 For your buyers, we make the same thing for their new home as a completion gift, with your logo and a QR code to your reviews: ${AGENT_PRICES}. Send me a buyer's new address and I'll email you a free proof first. Details: https://housealmanac.co.uk/agents
 
-Best wishes,
-Reece Egan-Sheath
-House Almanac · hello@housealmanac.co.uk · housealmanac.co.uk
-
-If this isn't for you, reply "no thanks" and I won't email again.`,
+${sign}`,
   };
 }
 
-export function officeFollowUpEmail(p, street, offerFree, env, order) {
+// firstSubject: the subject of the first email (stored on the prospect), so the follow-up stays in the same thread.
+export function officeFollowUpEmail(p, street, offerFree, env, order, firstSubject) {
   return {
-    subject: `Re: The history of ${street}, for ${p.agency}`,
+    subject: `Re: ${firstSubject || `The history of ${street}, for ${p.agency}`}`,
     text: `Hi ${p.agency} team,
 
 Just checking the print of ${street} reached you (it was in my last email). ${officeOffer(env, order, offerFree, true)}
@@ -230,7 +261,7 @@ export async function sendFirstEmails(env, n) {
   for (const p of results) {
     const t = firstEmail(p, s.left > 0);
     try {
-      await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6 });
+      await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6, tag: 'first' });
       await env.DB.prepare(`UPDATE prospects SET status = 'emailed', last_contact = ?, followup_due = ? WHERE email = ?`).bind(now(), addDays(today(), 7), p.email).run();
       sent++;
     } catch (e) {
@@ -246,7 +277,7 @@ export async function startPreview(env, p) {
   const office = JSON.parse(p.office_json || 'null');
   if (!office) {
     const t = firstEmail(p, false);
-    await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6 });
+    await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6, tag: 'first' });
     await env.DB.prepare(`UPDATE prospects SET status = 'emailed', last_contact = ?, followup_due = ? WHERE email = ?`).bind(now(), addDays(today(), 7), p.email).run();
     return { plain: p.email };
   }
@@ -269,13 +300,14 @@ export async function sendPreviewEmail(env, order, street, proofBytes) {
   if (!p || ['opted_out', 'bounced'].includes(p.status)) return { skipped: true };
   const s = await samplesStatus(env);
   const office = JSON.parse(p.office_json || '{}');
-  const t = proofBytes ? officePreviewEmail(p, street, s.left > 0, env, order) : firstEmail(p, false);
+  const variant = proofBytes ? pickVariant(p.email) : null; // email test (variants.js); the plain intro isn't part of it
+  const t = proofBytes ? officePreviewEmail(p, street, s.left > 0, env, order, variant) : firstEmail(p, false);
   await sendMail(env, {
-    to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6, orderId: order.id,
+    to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6, orderId: order.id, tag: 'first', variant,
     inlineImage: proofBytes ? { bytes: proofBytes, filename: `${street.replace(/[^A-Za-z0-9]+/g, '-')}-House-Almanac.jpg`, url: order.proof_key ? `${env.PUBLIC_BASE}/f/${order.proof_key}` : null } : undefined,
   });
-  await env.DB.prepare(`UPDATE prospects SET status = 'emailed', last_contact = ?, followup_due = ?, office_json = ? WHERE email = ?`)
-    .bind(now(), addDays(today(), 7), JSON.stringify({ ...office, street: proofBytes ? street : undefined }), p.email).run();
+  await env.DB.prepare(`UPDATE prospects SET status = 'emailed', last_contact = ?, followup_due = ?, office_json = ?, variant = ? WHERE email = ?`)
+    .bind(now(), addDays(today(), 7), JSON.stringify({ ...office, street: proofBytes ? street : undefined, variant: variant || undefined, first_subject: proofBytes ? t.subject : undefined }), variant, p.email).run();
   return { sent: true };
 }
 
@@ -286,9 +318,9 @@ export async function sendFollowUps(env) {
   for (const p of results) {
     const office = JSON.parse(p.office_json || '{}');
     const prev = office.order_id ? await env.DB.prepare('SELECT id, created_at FROM orders WHERE id = ?').bind(office.order_id).first() : null;
-    const t = office.street ? officeFollowUpEmail(p, office.street, s.left > 0, env, prev) : followUpEmail(p, s.left > 0 && office.offer === 'buyer_sample');
+    const t = office.street ? officeFollowUpEmail(p, office.street, s.left > 0, env, prev, office.first_subject) : followUpEmail(p, s.left > 0 && office.offer === 'buyer_sample');
     try {
-      await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6 });
+      await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6, tag: 'follow', variant: office.variant || null });
       await env.DB.prepare(`UPDATE prospects SET status = 'followed_up', last_contact = ?, followup_due = NULL WHERE email = ?`).bind(now(), p.email).run();
       sent++;
     } catch (e) { /* try again tomorrow */ }

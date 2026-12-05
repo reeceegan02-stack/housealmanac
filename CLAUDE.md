@@ -222,11 +222,17 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
     short funnel note that goes into the weekly update. No web search, no pitches, no emails to Reece (since 23 Nov).
     Press/gift-guide/blogger/partner pitches are OFF (outbox.js PITCHES_ON=false; anything still queued is cancelled): 32 went out 13-23 Nov.
     Pitch text under 200 chars or "undefined" is rejected (one went out blank to a conveyancer on 23 Nov). Notes appear in the snapshot (`agents`).
-  - **Weekly improvement loop (5 Dec, Reece asked "have we set up continuous improvement?")**: the reviewer (improveAgent, Sundays 19:00 UTC)
-    reads a week of private evidence plus business/improvements.md and writes ranked fixes and experiments to kv improve_report
-    (scrubbed) → status.json `improvement` → the Ops status issue. The Monday update carries "Changed last week / Fixing this week".
-    The scheduled task "House Almanac weekly improvements" (Mondays about 11:15 UK, fresh Claude Code session, GitHub only) ships the
-    top items and logs every change and experiment in business/improvements.md. Changes nothing that costs money or needs Reece.
+  - **Improvement loop (5 Dec; Reece: "it should just be always looking", "test multiple emails and see what works")**: the reviewer
+    (improveAgent, every evening 19:00 UTC) reads the last week of private evidence plus business/improvements.md and writes ranked
+    fixes and experiments to kv improve_report (scrubbed) → status.json `improvement` → the Ops status issue. The Monday update carries
+    "Changed last week / Fixing this week" and the email test. The scheduled task "House Almanac weekly improvements" (Mondays and
+    Thursdays about 11:15 UK, fresh Claude Code session, GitHub only) ships the top items and logs every change and experiment in
+    business/improvements.md. Changes nothing that costs money or needs Reece. Read the Ops status issue with the REST API
+    (gh api repos/reeceegan02-stack/housealmanac/issues?labels=ops-status); gh issue list/view use GraphQL, which is blocked here.
+  - **Email test (from 7 Dec)**: `ops/src/variants.js` gives each new agency version A, B or C of the office-preview first email (fixed by a
+    hash of its address); stored on prospects.variant and on email_sent events (tag first/follow, variant). Follow-ups reply in the
+    same thread (office_json.first_subject). Results on the dashboard ("Which agency email works best"), in the Monday update and in
+    status.json outreach.email_test. Match agency emails in SQL with FIRST_SQL / FOLLOW_SQL from variants.js, not by subject.
   - Admin: POST /admin/agent/run {agent: ops|growth|improve}, GET /admin/outbox.
 - **Reece's dashboard (3 Dec)**: https://housealmanac-ops.reeceegan02.workers.dev/dashboard#k=<key> (ops/src/dashboard.js + dashboard.html;
   after editing the .html run `python3 ops/scripts/build-dashboard.py`). Key = first 32 hex of HMAC-SHA256(ADMIN_KEY, 'house-almanac-dashboard-v1'),

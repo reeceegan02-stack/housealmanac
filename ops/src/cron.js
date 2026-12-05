@@ -10,6 +10,7 @@ import { reconcileStripe } from './stripe-orders.js';
 import { sendOutbox } from './outbox.js';
 import { buildStatus, lastWorkflowError } from './status.js';
 import { startAgent } from './agent.js';
+import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 import { systemsCheck } from './check.js';
 import { PREPAID_USD } from './claude.js';
 import { kvGet, kvSet } from './util.js';
@@ -27,7 +28,7 @@ export async function runScheduled(event, env) {
   if (d.getUTCDay() === 1 && d.getUTCHours() === 9 && d.getUTCMinutes() < 30) jobs.push(weeklySummary(env)); // after the growth agent, so its plan is included
   if (d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'ops', d.toISOString().slice(0, 10)));
   if (d.getUTCDay() === 1 && d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'growth', d.toISOString().slice(0, 10)));
-  if (d.getUTCDay() === 0 && d.getUTCHours() === 19 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'improve', d.toISOString().slice(0, 10))); // weekly improvement review; Monday's code session ships it
+  if (d.getUTCHours() === 19 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'improve', d.toISOString().slice(0, 10))); // improvement review every evening (Reece: "always looking"); the Monday and Thursday code sessions ship it
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === 'rejected') await logEvent(env, null, 'cron_error', String(r.reason?.message || r.reason));
   try { await buildStatus(env); } catch (e) { await logEvent(env, null, 'cron_error', 'status: ' + e.message); }
@@ -140,8 +141,10 @@ export async function weeklySummary(env, { dry = false } = {}) {
   const printed = await all(`SELECT o.product, count(*) n FROM events e JOIN orders o ON o.id = e.order_id WHERE e.kind = 'prodigi_order' AND e.at >= ? GROUP BY o.product`, since);
   const printCost = printed.reduce((a, r) => a + r.n * (PRINT_COST_GBP[r.product] ?? PRINT_COST_GBP.framed), 0);
   const attention = await all(`SELECT id, notes FROM orders WHERE status = 'needs_attention'`);
-  const newAgencies = (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND (detail LIKE '%"subject":"The history of %' OR detail LIKE '%"subject":"A completion gift%')`, since)).n;
-  const followUps = (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND detail LIKE '%"subject":"Re: %' AND (detail LIKE '%The history of%' OR detail LIKE '%completion gift%')`, since)).n;
+  const newAgencies = (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND ${FIRST_SQL}`, since)).n;
+  const followUps = (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND ${FOLLOW_SQL}`, since)).n;
+  const test = await emailTestResults(env).catch(() => null);
+  const testLine = test && test.variants.some(v => v.emailed) ? `Email test (positive replies per 100 first emails): ${test.variants.map(v => `${v.variant} ${v.positive_per_100 ?? 0} (${v.positive} of ${v.emailed})`).join(', ')}.\n` : '';
   const prospects = await all(`SELECT status, count(*) n FROM prospects GROUP BY status`);
   const total = prospects.filter(r => r.status !== 'unverified').reduce((a, r) => a + r.n, 0);
   const st = Object.fromEntries(prospects.map(r => [r.status, r.n]));
@@ -175,7 +178,7 @@ Prints sent to the printer: ${printed.reduce((a, r) => a + r.n, 0)} (about £${p
 Estate agents: ${newAgencies} new agencies emailed and ${followUps} follow-ups this week; ${total} contacted in total.
 Replies this week: ${replies.map(r => `${r.n} ${String(r.intent || 'other').replace(/_/g, ' ')}`).join(', ') || 'none'}.
 Interested so far: ${st.interested || 0}. Free office samples sent: ${samples.used} of ${samples.cap}. Paying agencies: ${samples.paying}.
-
+${testLine}
 Google Ads: ${ads.connected ? `£${ads.last_7d.spend.toFixed(2)} spent this week (${ads.last_7d.clicks} clicks, ${ads.last_7d.conversions} sales tracked); £${ads.total.spend.toFixed(2)} of the £${ads.cap_gbp} cap so far.` : 'monitor not reporting yet.'}
 
 ${improveText}${growthNote ? `Agent plan for this week:\n${growthNote.replace(/\*\*/g, '').slice(0, 1200)}\n\n` : ''}Running costs: Claude API about $${(promoUsd + paidUsd).toFixed(0)} used ($${promoUsd.toFixed(0)} of the free $100 until 24 Nov, then $${paidUsd.toFixed(0)} of about $${PREPAID_USD} credit: $20 prepaid + free $100 to 24 Dec).

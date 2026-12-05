@@ -92,6 +92,12 @@ details summary{cursor:pointer;color:var(--muted)}
     </div>
   </section>
 
+  <section class="card">
+    <h2>Which agency email works best</h2>
+    <p class="sub" id="test-sub">Each new agency gets one of three versions of the first email. A positive reply means they said yes to a print, asked a question, or a sample is on its way.</p>
+    <div class="scroll" style="max-height:none"><table class="wide"><thead><tr><th>Version</th><th>What's different</th><th class="num">Emailed</th><th class="num">Positive</th><th class="num">Per 100</th><th class="num">No thanks</th></tr></thead><tbody id="emailtest"></tbody></table></div>
+  </section>
+
   <section class="grid2">
     <div class="card">
       <h2>Google Ads, spend each day</h2>
@@ -291,6 +297,9 @@ details summary{cursor:pointer;color:var(--muted)}
     hbars($('pages'), D.top_pages, function (r) { return r.path === '/' ? 'Home' : r.path; }, function (r) { return +r.views; }, int);
     hbars($('bysupplier'), D.spend_by_supplier, function (r) { return r.supplier; }, function (r) { return +r.spent; }, gbp);
 
+    var ET = D.email_test;
+    if (ET) set('test-sub', 'Each new agency gets one of three versions of the first email (test started ' + day(ET.started) + '). A positive reply means they said yes to a print, asked a question, or a sample is on its way. Expect a few weeks before a winner is clear.');
+    rows($('emailtest'), ET ? ET.variants : [], [['variant'], ['about', null, 'brk'], ['emailed', int, 'num'], ['positive', int, 'num'], ['positive_per_100', function (v) { return v == null ? '—' : String(v); }, 'num'], ['no_thanks', int, 'num']], 6, 'The test starts with Monday\'s emails.');
     rows($('replies'), D.replies, [['day', day], ['agency', null, 'brk'], ['intent', function (v) { return INTENT[v] || String(v || '').replace(/_/g, ' '); }]], 3, 'No replies yet.');
     rows($('etsy'), D.etsy, [['title', null, 'brk'], ['views', int, 'num'], ['favourites', int, 'num']], 3, 'No Etsy figures yet.');
     rows($('ledger'), D.ledger, [['date', day], ['supplier'], ['description', null, 'brk'], ['amount_gbp', function (v, r) { return r.type === 'cost' ? gbp(v) : r.type === 'commitment' ? 'planned' : r.type + (+v ? ' ' + gbp(v) : ''); }, 'num']], 4, 'No costs recorded.');
