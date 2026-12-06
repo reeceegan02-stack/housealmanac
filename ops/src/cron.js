@@ -29,6 +29,11 @@ export async function runScheduled(event, env) {
   if (d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'ops', d.toISOString().slice(0, 10)));
   if (d.getUTCDay() === 1 && d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'growth', d.toISOString().slice(0, 10)));
   if (d.getUTCHours() === 19 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'improve', d.toISOString().slice(0, 10))); // improvement review every evening (Reece: "always looking"); the Monday and Thursday code sessions ship it
+  // If tonight's review failed or hasn't produced a report, try once more later the same evening (6 Dec: the first run failed on a missing import).
+  if (d.getUTCHours() >= 20 && d.getUTCHours() <= 22 && d.getUTCMinutes() < 30) jobs.push((async () => {
+    let at = ''; try { at = JSON.parse(await kvGet(env, 'improve_report') || '{}').at || ''; } catch {}
+    if (at.slice(0, 10) !== d.toISOString().slice(0, 10)) return startAgent(env, 'improve', d.toISOString().slice(0, 10) + '-retry-' + d.getUTCHours());
+  })());
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === 'rejected') await logEvent(env, null, 'cron_error', String(r.reason?.message || r.reason));
   try { await buildStatus(env); } catch (e) { await logEvent(env, null, 'cron_error', 'status: ' + e.message); }

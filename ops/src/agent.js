@@ -9,7 +9,7 @@
 // Both use a small set of tightly bounded tools. Code changes are out of scope for them (a Claude Code session
 // does those via GitHub).
 import { WorkflowEntrypoint } from 'cloudflare:workers';
-import { claude, MODELS, webSearchTool } from './claude.js';
+import { claude, MODELS, webSearchTool, parseJson } from './claude.js';
 import { kvGet, kvSet, logEvent, ensureSchema, BRAND } from './util.js';
 import { buildStatus, scrub } from './status.js';
 import { queueNegatives, adsDetailForAgent, ADS_CAP_GBP } from './ads.js';
