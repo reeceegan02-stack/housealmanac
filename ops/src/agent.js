@@ -204,8 +204,24 @@ async function improvementEvidence(env) {
 export async function improveAgent(env) {
   const ev = await improvementEvidence(env);
   const status = await buildStatus(env);
-  const { text } = await claude(env, {
-    model: MODELS.research, maxTokens: 5000,
+  // The report comes back through a forced tool call, so it is always structured (7 Dec: two free-text replies had no JSON).
+  const str = { type: 'string' };
+  const REVIEW_TOOL = {
+    name: 'submit_review', description: 'Submit the improvement review.',
+    input_schema: { type: 'object', required: ['summary', 'funnel', 'findings'], properties: {
+      summary: { type: 'string', description: '2 sentences, numbers first' },
+      funnel: { type: 'string', description: 'one line per channel' },
+      shipped: { type: 'array', items: str, description: 'items the log shows were done in the last 7 days, one short line each' },
+      experiment_verdicts: { type: 'array', items: { type: 'object', required: ['experiment', 'verdict', 'evidence'], properties: {
+        experiment: str, verdict: { type: 'string', enum: ['keep', 'revert', 'extend'] }, evidence: str } } },
+      findings: { type: 'array', maxItems: 6, items: { type: 'object', required: ['rank', 'area', 'problem', 'change', 'kind'], properties: {
+        rank: { type: 'integer' }, area: { type: 'string', enum: ['agents', 'inbox', 'prints', 'ads', 'etsy', 'website', 'orders', 'ops'] },
+        problem: { type: 'string', description: 'what happened, with numbers' }, change: { type: 'string', description: 'the specific change to make' },
+        kind: { type: 'string', enum: ['code', 'owner'] }, experiment: { type: 'string', description: 'if it is a test: the metric and judge date, else empty' } } } },
+    } },
+  };
+  const { text, data } = await claude(env, {
+    model: MODELS.research, maxTokens: 8000, tools: [REVIEW_TOOL], toolChoice: { type: 'tool', name: 'submit_review' },
     system: `You are the weekly improvement reviewer for House Almanac. ${RULES}`,
     messages: [{ role: 'user', content: `Goal: more paid orders at a profit, fewer mistakes, less of Reece's time. Revenue so far is close to nil, so be candid about what isn't working.
 
@@ -221,14 +237,10 @@ Do this:
 4. Propose at most 6 changes, ranked by expected effect on paid orders or on mistakes avoided. Include at least one experiment: one change, the number that judges it, and when to judge it. Each must be doable by a code session (copy, prompts, logic, pages, listings, ads text) unless it truly needs Reece (a card charge or an account). Don't repeat items the log shows were already done unless they failed.
 5. "shipped": the items the log shows were done in the last 7 days, one short line each (empty if none).
 Never include names of people or businesses, emails, street addresses or postcodes. Order IDs and counts are fine.
-JSON only:
-{"summary": "2 sentences, numbers first",
- "funnel": "one line per channel",
- "shipped": ["..."],
- "experiment_verdicts": [{"experiment": "...", "verdict": "keep|revert|extend", "evidence": "..."}],
- "findings": [{"rank": 1, "area": "agents|inbox|prints|ads|etsy|website|orders|ops", "problem": "what happened, with numbers", "change": "the specific change to make", "kind": "code|owner", "experiment": "if it is a test: the metric and judge date, else empty"}]}` }],
+Submit the review with the submit_review tool.` }],
   });
-  const r = await parseJson(env, text);
+  const call = (data?.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_review');
+  const r = call?.input || await parseJson(env, text);
   const s = (x, n) => scrub(x, n);
   const clean = {
     at: new Date().toISOString(),
