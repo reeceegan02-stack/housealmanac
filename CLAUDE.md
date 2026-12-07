@@ -17,7 +17,7 @@ Standing approvals from Reece (9 Nov 2026): "full control" of marketing, orders,
 
 **Focus (Reece, 23 Nov 2026): "we shouldn't be emailing law firms and stuff when we are trying to get estate agents to buy".** Cold outreach
 goes to estate agents only (no press, gift-guide, blogger, conveyancer or other partner pitches). Consumer channels KEEP GOING: "google and
-etsy should all keep going" (Google Ads re-enabled 23 Nov after a 1-hour pause; Etsy Ads ON since 25 Nov; Reece 5 Dec: raise to US$10/day on all listings until 31 Dec, max ~£205, after 9 Dec's Christmas cut-off too). Don't email Reece
+etsy should all keep going" (Google Ads re-enabled 23 Nov after a 1-hour pause; Etsy Ads ON since 25 Nov; Reece 5 Dec: raise to US$10/day on all listings until 31 Dec, max ~£205, after 9 Dec's Christmas cut-off too. DONE 7 Dec 10:0x UTC: Etsy shows "Your advertising budget is US$10 a day". Etsy Ads stats 7 Nov-7 Dec: 1,185 views, 24 clicks, 1 order (the refunded Belfast one), revenue US$53.18, spend US$23.91, ROAS 2.22; Etsy advises not changing a campaign for 30 days). Don't email Reece
 FYIs; the weekly update is his one regular email.
 
 **Coverage: England and Wales only.** First real order (Etsy HA-0U6207, 30 Nov) was a Belfast address with no house number or postcode: geocode failed
@@ -254,6 +254,6 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
 Spent to 4 Dec: £311.18 in business/ledger.csv (domain £4.10, test print £15.48, Cloudflare £3.90/mo, Claude credit £18.60, samples 1-3 £124.26,
 Etsy £14.22 incl. £9.99 charged after the 2 Dec refund and 3 new listings £0.45, Google Ads £130.62 to 4 Dec). Revenue: £0 (first order, £39 Etsy, refunded 2 Dec: Northern Ireland).
 Claude: free $100 API credit to 24 Dec + $20 prepaid; top-up ($100, approved 18 Nov) not bought; next check 3 Dec. Org spend limit $200/month.
-Committed: 6 more free unframed samples × £21.66; Etsy Ads up to US$10/day to 31 Dec (Reece's yes 5 Dec, max ~£205; was spending ~£1/day of the US$5 cap; switch-off task 31 Dec); Google Ads up to £280 total to 23 Dec.
+Committed: 6 more free unframed samples × £21.66; Etsy Ads US$10/day to 31 Dec, set 7 Dec (Reece's yes 5 Dec, max ~£205; it spent US$23.91 in its first ~12 days, ~US$2/day, of the US$5 cap; the 31 Dec switch-off task logs the actual spend); Google Ads up to £280 total to 23 Dec.
 Claude top-up: Reece said "not yet" on 5 Dec, so agency outreach (and the email test) pauses itself when the credit reserve is reached, about Tue 8 Dec.
 Keep this line current; the weekly growth agent recomputes it from business/ledger.csv.
