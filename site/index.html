@@ -86,7 +86,7 @@ footer a{color:var(--soft);margin-right:16px}
 <script src="/ads.js" async></script></head>
 <body>
 <div class="xbar" id="xbar">Christmas gift? <strong>Order by 9 December</strong> for delivery before Christmas, or give a <a href="/gift">gift voucher</a>, emailed instantly.</div>
-<script>try{var b=document.getElementById("xbar"),n=new Date();if(n>new Date("2026-12-26T00:00:00Z"))b.remove();else if(n>new Date("2026-12-10T00:00:00Z"))b.innerHTML='Too late for Christmas delivery? Give a <a href="/gift">gift voucher</a>: it arrives by email in minutes, ready to print.'}catch(e){}</script>
+<script>try{var b=document.getElementById("xbar"),n=new Date();if(n>new Date("2026-12-26T00:00:00Z"))b.remove();else if(n>new Date("2026-12-10T00:00:00Z"))b.innerHTML='Too late for a posted print? Get the <a href="/order?f=digital">digital file</a> (from £19, emailed within hours, print it at home) or give a <a href="/gift">gift voucher</a>.'}catch(e){}</script>
 <header><div class="wrap"><a class="logo" href="/">House Almanac</a><nav><a href="#how">How it works</a><a href="#prices">Prices</a><a href="#prints">More prints</a><a href="/gift">Gift vouchers</a><a href="#agents">Estate agents</a><a class="btn" href="#prices">Order</a></nav></div></header>
 
 <main>
@@ -140,7 +140,8 @@ footer a{color:var(--soft);margin-right:16px}
     <div class="card"><div class="num">2</div><h3>Approve your proof</h3><p>Within 2 working days we email a digital proof. Ask for changes, or reply to approve.</p></div>
     <div class="card"><div class="num">3</div><h3>Printed and delivered</h3><p>Printed in the UK on 200gsm fine art paper, framed, and delivered free in 3–5 working days.</p></div>
   </div>
-  <div class="xmas" style="margin-top:28px"><div><b>Ordering for Christmas?</b><br>Order by Wednesday 9 December and approve your proof promptly for delivery before Christmas. Short of time, or don't know their address? Give a <a href="/gift" style="color:#f6f1e7">gift voucher</a>, emailed instantly.</div><a class="btn" href="https://buy.stripe.com/4gM14p7UJfBSffW9512wU00">Order now</a></div>
+  <div class="xmas" id="xmas" style="margin-top:28px"><div><b>Ordering for Christmas?</b><br>Order by Wednesday 9 December and approve your proof promptly for delivery before Christmas. Short of time, or don't know their address? Give a <a href="/gift" style="color:#f6f1e7">gift voucher</a>, emailed instantly.</div><a class="btn" href="https://buy.stripe.com/4gM14p7UJfBSffW9512wU00">Order now</a></div>
+  <script>try{var x=document.getElementById("xmas"),m=new Date();if(m>new Date("2026-12-26T00:00:00Z"))x.remove();else if(m>new Date("2026-12-10T00:00:00Z"))x.innerHTML='<div><b>Still time for Christmas</b><br>Posted prints ordered now may not arrive before Christmas. The digital file is emailed within a few hours, ready to print at home or in a local print shop. Or give a <a href="/gift" style="color:#f6f1e7">gift voucher</a>, emailed instantly.</div><a class="btn" href="/order?f=digital">Get the digital file · £19</a>'}catch(e){}</script>
 </div></section>
 
 <section id="prices"><div class="wrap">

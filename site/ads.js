@@ -21,9 +21,20 @@
 
   // For visitors who accepted cookies: carry the Google Ads click id into Stripe checkout (client_reference_id), so
   // a sale can be reported back to Google from our server. The id comes from this page's URL or Google's own cookie.
+  // The landing page's id is also kept (only once cookies are accepted) for 90 days, so a visitor who lands from an ad,
+  // browses and orders on another page or a later visit is still counted even if Google's own cookie is blocked.
+  function urlClickId() { var m = location.search.match(/[?&]gclid=([A-Za-z0-9_-]{10,180})/); return m ? m[1] : null; }
+  function keepClickId() {
+    var id = urlClickId(); if (!id) return;
+    try { localStorage.setItem('ha_gclid', JSON.stringify({ id: id, t: Date.now() })); } catch (e) {}
+  }
   function clickId() {
-    var m = location.search.match(/[?&]gclid=([A-Za-z0-9_-]{10,180})/);
-    if (m) return m[1];
+    var u = urlClickId();
+    if (u) return u;
+    try {
+      var k = JSON.parse(localStorage.getItem('ha_gclid') || 'null');
+      if (k && /^[A-Za-z0-9_-]{10,180}$/.test(k.id) && Date.now() - k.t < 90 * 864e5) return k.id;
+    } catch (e) {}
     var c = document.cookie.match(/(?:^|; )_gcl_aw=GCL\.\d+\.([A-Za-z0-9_-]{10,180})/);
     return c ? c[1] : null;
   }
@@ -31,6 +42,7 @@
     var ok = null;
     try { ok = localStorage.getItem('ha_consent'); } catch (e) {}
     if (ok !== 'granted') return; // only for visitors who accepted advertising cookies
+    keepClickId();
     var id = clickId();
     if (!id) return;
     var links = document.querySelectorAll('a[href^="https://buy.stripe.com/"]');

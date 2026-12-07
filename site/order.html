@@ -151,6 +151,10 @@ input.code{font-size:20px;letter-spacing:.12em;text-transform:uppercase;font-wei
     $('after').textContent = F.physical
       ? 'Next: secure payment and your delivery address. We email a proof within 2 working days, and nothing is printed until you approve it.'
       : 'Next: secure payment. Your file arrives by email, usually within a few hours, and changes are free.';
+    // After the Christmas posting cut-off (9 Dec), say so before payment and point to the digital file.
+    var now = new Date();
+    if (F.physical && now > new Date('2026-12-10T00:00:00Z') && now < new Date('2026-12-25T00:00:00Z'))
+      $('after').textContent += ' Ordered now, a posted print may not arrive before Christmas. Need it for Christmas? Choose the digital file: it is emailed within hours.';
     go.textContent = 'Continue to payment' + (F.pence ? ' · ' + gbp(F.pence) : '');
   }
   f.addEventListener('change', sync);

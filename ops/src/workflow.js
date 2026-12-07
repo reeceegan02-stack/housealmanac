@@ -259,19 +259,28 @@ export class OrderWorkflow extends WorkflowEntrypoint {
 }
 
 // Vision check of the proof before it goes to the customer.
+const PROOF_TOOL = {
+  name: 'submit_check', description: 'Submit the result of checking the proof.',
+  input_schema: { type: 'object', required: ['ok', 'blocking_issues', 'minor_issues'], properties: {
+    ok: { type: 'boolean' },
+    blocking_issues: { type: 'array', items: { type: 'string' }, description: 'real, visible problems that must be fixed before printing' },
+    minor_issues: { type: 'array', items: { type: 'string' } },
+  } },
+};
 export async function checkProof(env, proofBytes, data, message, rendered, strict = false, edition = 'classic') {
   const blocking = [];
   if (rendered.images.broken > Math.max(2, rendered.images.total * 0.05)) blocking.push(`${rendered.images.broken} of ${rendered.images.total} map tiles failed to load`);
   if (rendered.osmFailed > rendered.osmCount * 0.2) blocking.push(`today's map: ${rendered.osmFailed} of ${rendered.osmCount} tiles failed`);
   if (rendered.fit && rendered.fit.story < 0.8) blocking.push('story text had to shrink a lot to fit');
-  // The vision reply occasionally has no JSON (about 7% of checks up to 23 Nov), and those proofs went out unchecked.
-  // Now: try twice; if it is still unavailable, `strict` callers (agent office previews, Etsy orders printed without a
-  // customer proof) treat that as blocking.
+  // The vision reply occasionally had no JSON (about 7% of checks up to 23 Nov; still 2 in the week to 7 Dec), and
+  // `strict` callers (agent office previews, Etsy orders printed without a customer proof, digital files) then held the
+  // order. Since 7 Dec the answer comes back through a forced tool call, so it is always structured; free text is only a
+  // fallback. Still tried twice; if it is unavailable, strict callers treat that as blocking.
   let review = null, lastErr = '';
   for (let attempt = 0; attempt < 2 && !review; attempt++) {
     try {
-      const { text } = await claude(env, {
-        model: MODELS.research, maxTokens: 800,
+      const { text, data: reply } = await claude(env, {
+        model: MODELS.research, maxTokens: 800, tools: [PROOF_TOOL], toolChoice: { type: 'tool', name: 'submit_check' },
         messages: [{ role: 'user', content: [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytesToBase64(proofBytes) } },
           { type: 'text', text: `This is a low-resolution proof of a personalised A3 ${edition === 'ourstory' ? 'map print of three places' : edition === 'thenandnow' ? 'then-and-now map print' : 'house-history print'} (the diagonal "PROOF" mark is expected).
@@ -285,17 +294,19 @@ ${edition === 'ourstory' ? `1. Are there ${(data.places || []).length} wide hist
 3. Is any text cut off, overlapping other elements, or running outside its box?
 4. Does the title read "${data.title}" and does the message box read: "${message}"?
 5. Any obvious spelling mistakes in large text?
-Reply with JSON only: {"ok": true|false, "blocking_issues": ["..."], "minor_issues": ["..."]}. ok=false only for real, visible problems.${attempt ? '\nYour reply must be that JSON object and nothing else.' : ''}` },
+Submit your answer with the submit_check tool. ok=false only for real, visible problems.` },
         ] }],
       });
-      review = extractJson(text);
+      const call = (reply?.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_check');
+      review = call?.input && typeof call.input === 'object' ? call.input : extractJson(text);
     } catch (e) { lastErr = e.message; }
   }
   const vision = !!review;
   if (!review) review = { blocking_issues: [], minor_issues: ['vision check unavailable: ' + lastErr] };
   if (!vision && strict) blocking.push('vision check unavailable: ' + lastErr);
-  blocking.push(...(review.blocking_issues || []));
-  return { ok: blocking.length === 0, blocking, minor: review.minor_issues || [], vision };
+  const list = x => Array.isArray(x) ? x.map(String) : x ? [String(x)] : [];
+  blocking.push(...list(review.blocking_issues));
+  return { ok: blocking.length === 0, blocking, minor: list(review.minor_issues), vision };
 }
 
 // Branding for estate-agent orders: their logo (if they've sent one) and a QR code to their reviews.
