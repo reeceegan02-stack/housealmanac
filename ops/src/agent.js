@@ -248,7 +248,14 @@ export class AgentWorkflow extends WorkflowEntrypoint {
     const which = event.payload?.agent;
     const res = await step.do(`run ${which}`, { retries: { limit: 1, delay: '5 minutes' }, timeout: '20 minutes' }, async () => {
       await ensureSchema(env);
-      const r = which === 'growth' ? await growthAgent(env) : which === 'improve' ? await improveAgent(env) : await opsAgent(env);
+      let r;
+      try {
+        r = which === 'growth' ? await growthAgent(env) : which === 'improve' ? await improveAgent(env) : await opsAgent(env);
+      } catch (e) {
+        // Failures inside a workflow leave no trace otherwise (7 Dec: the review failed silently). This shows in status.json problems_7d.
+        await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) });
+        throw e;
+      }
       await logEvent(env, null, `agent_${which}`, { final: String(r.final).slice(0, 1500), actions: r.log.slice(0, 30) });
       return { final: String(r.final).slice(0, 1500), actions: r.log.length };
     });

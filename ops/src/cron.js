@@ -14,6 +14,7 @@ import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 import { systemsCheck } from './check.js';
 import { PREPAID_USD } from './claude.js';
 import { kvGet, kvSet } from './util.js';
+import { creditReserveHit } from './controls.js';
 import { syncLedger, etsyListingStats } from './metrics.js';
 import { startDailyOutreach, samplesStatus } from './outreach.js';
 import { voucherSafetyNet } from './voucher.js';
@@ -28,11 +29,18 @@ export async function runScheduled(event, env) {
   if (d.getUTCDay() === 1 && d.getUTCHours() === 9 && d.getUTCMinutes() < 30) jobs.push(weeklySummary(env)); // after the growth agent, so its plan is included
   if (d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'ops', d.toISOString().slice(0, 10)));
   if (d.getUTCDay() === 1 && d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'growth', d.toISOString().slice(0, 10)));
-  if (d.getUTCHours() === 19 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'improve', d.toISOString().slice(0, 10))); // improvement review every evening (Reece: "always looking"); the Monday and Thursday code sessions ship it
-  // If tonight's review failed or hasn't produced a report, try once more later the same evening (6 Dec: the first run failed on a missing import).
-  if (d.getUTCHours() >= 20 && d.getUTCHours() <= 22 && d.getUTCMinutes() < 30) jobs.push((async () => {
+  // Improvement review every evening (Reece: "always looking"); the Monday and Thursday code sessions ship it. If there's no
+  // report from the last 26 hours (a run failed, or none yet), try again at most every 3 hours, at any time of day.
+  jobs.push((async () => {
     let at = ''; try { at = JSON.parse(await kvGet(env, 'improve_report') || '{}').at || ''; } catch {}
-    if (at.slice(0, 10) !== d.toISOString().slice(0, 10)) return startAgent(env, 'improve', d.toISOString().slice(0, 10) + '-retry-' + d.getUTCHours());
+    const lastTry = (await kvGet(env, 'improve_attempt_at')) || '';
+    const evening = d.getUTCHours() === 19 && d.getUTCMinutes() < 30;
+    const stale = !at || Date.parse(at) < d.getTime() - 26 * 3600e3;
+    const triedRecently = lastTry && Date.parse(lastTry) > d.getTime() - 3 * 3600e3;
+    if (!evening && !(stale && !triedRecently)) return;
+    if (await creditReserveHit(env)) return; // keep the last of the Claude credit for customer orders and the inbox
+    await kvSet(env, 'improve_attempt_at', d.toISOString());
+    return startAgent(env, 'improve', evening ? d.toISOString().slice(0, 10) : d.toISOString().slice(0, 16).replace(/[:T]/g, '-'));
   })());
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === 'rejected') await logEvent(env, null, 'cron_error', String(r.reason?.message || r.reason));
