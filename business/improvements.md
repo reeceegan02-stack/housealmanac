@@ -20,17 +20,31 @@ Format: name · change · metric that judges it · started · judge on (date or 
   (about 3 weeks at 35 a day). Baseline before the test: about 2 positive per 100. At that rate 100 per version only shows a big
   difference, so extend rather than call it early. Results: dashboard "Which agency email works best", status.json outreach.email_test.
 
+- **christmas-digital-1** · from 10 Dec the homepage bar and Christmas block, the order form (posted formats) and the gift page
+  point last-minute buyers to the digital file (emailed within hours) and vouchers · digital orders and vouchers sold 10–24 Dec
+  (before: none ever) · started 7 Dec 2026 (switches on 10 Dec) · judge 27 Dec 2026; the copy hides itself after Christmas.
+
 ## Backlog (ranked; the reviewer's list comes first, then these)
 0. **Note (7 Dec):** the improvement review failed on 6-7 Dec (missing import, then free-text replies with no JSON). Both are fixed:
    it now returns its report through a forced tool call (`submit_review` in agent.js), and failures log `agent_error`. No need to
    rework it; if `improvement` is still empty, it's because the Claude credit reserve pauses the review along with outreach.
-1. **Google Ads with no sales.** Evidence: about 155 clicks and £130 by 4 Dec with no sale tracked. Check that sales from ad clicks
-   would actually be recorded through the new order form (/order → /buy keeps the click id), then work on the landing page for the
-   top search terms (housewarming and new home gifts). Stop rule (agreed): £280 spent with no sale → Google Ads off in January.
+1. **Google Ads with no sales.** Evidence: 193 clicks and £150 by 7 Dec with no sale at all (not only untracked: no paid website
+   order yet). Checked 7 Dec: /order → /buy does carry the click id (client_reference_id g-<gclid>) for visitors who accept
+   cookies, and it is now kept 90 days. Next: the landing page for the top search terms (housewarming and new home gifts). Stop rule (agreed): £280 spent with no sale → Google Ads off in January.
 2. **Etsy listings.** Evidence: views on the 9 listings, no paid Etsy order apart from the refunded one. Compare views and favourites
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-07 (code session) · Improvement review had no report: the 10:01/10:06 failures were before the forced-tool fix went
+  live (10:38), so it should report tonight at 19:00. Shipped three things:
+  - Proof check answers through a forced tool call (as the review now does). Evidence: 2 checks in the week to 7 Dec failed with
+    "No JSON in model reply", which holds strict orders (Etsy, digital) and turns an office preview into a plain intro email.
+    Watch: "vision check unavailable" in qa_7d (target 0).
+  - Christmas copy after the 9 Dec cut-off points to the digital file and vouchers (see Running experiments). Watch: digital
+    orders 10–24 Dec.
+  - Google Ads click id kept 90 days in the browser once cookies are accepted (site/ads.js, privacy page updated), so a sale
+    made on another page or a later visit still reaches Google. Watch: ad_sales.n in status.json.
+  Email test: 13 first emails so far (5/5/3), far from the 100-per-version judge point; left running.
 - 2026-12-07 · Improvement review fixed (forced tool call for its report; agent failures now logged as agent_error; catch-up run
   when there's no report in 26 hours; skipped when the Claude credit reserve is reached). Etsy Ads budget raised to US$10/day.
 - 2026-12-05 · Email test started for agency first emails (three versions, see Running experiments); the reviewer now runs every

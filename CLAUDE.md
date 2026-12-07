@@ -70,10 +70,11 @@ an order has a FORMAT (`product`: framed, unframed, framed-a2, unframed-a2, digi
   same key as the dashboard). All five checks passed on 3 Dec. `marketing/samples.txt` + the "Fetch samples" GitHub Action copy finished
   check-order artwork into `marketing/samples/` (the only way to see artwork from a cloud session: the container can't reach the worker).
   Tests: `cd ops && npm ci && node test/compose.test.mjs && node test/editions.test.mjs`.
+- Proof vision check (checkProof) answers via a forced tool call `submit_check` since 7 Dec.
 - Not yet proven with real money: a paid order-form checkout end to end (checkout creation is tested live; the paid → order step is unit-tested).
 
 Stripe payment links: framed https://buy.stripe.com/4gM14p7UJfBSffW9512wU00 · unframed https://buy.stripe.com/00waEZ1wlblC5Fm3KH2wU01
-Christmas: last order date 9 December (site banner switches to vouchers after that, and hides after 25 Dec).
+Christmas: last order date 9 December (from 10 Dec the homepage bar and Christmas block, the order form's posted formats and /gift point to the digital file and vouchers; all hide after 25 Dec).
 Gift vouchers (9 Nov): framed £89 https://buy.stripe.com/28EcN74IxdtKebS2GD2wU03 · unframed £39 https://buy.stripe.com/6oUdRb0shfBSffW1Cz2wU04
 (pages /gift and /redeem). Frame colour: black by default; white or natural on request (inbox stores ship_json.frame_colour, Prodigi gets it).
 Unframed A3 ships ROLLED in a cardboard tube via Evri (no flat option at A3). Reece (20 Nov): "it didn't come out too bad", move to thicker
@@ -145,7 +146,7 @@ All 6 Etsy listing descriptions updated 20 Nov: unframed = 308gsm Hahnemühle Ph
   spend vs the £280 cap. Admin: GET /admin/ads, POST /admin/ads/command {negatives|pause|enable}, POST /admin/ads/offline {enabled}.
   **Sales tracking LIVE 18 Nov 15:10 (import route)**: Reece said yes to Google's EU user consent policy declaration. Conversion action
   "Stripe purchase (import)" (Import from clicks, Purchase, primary, every, 90 days, value from each sale, default £39). site/ads.js adds
-  client_reference_id=g-<gclid> to Stripe links only for visitors who accepted cookies (tested); ingestStripeSession records it in D1
+  client_reference_id=g-<gclid> to Stripe links only for visitors who accepted cookies (tested; from 7 Dec the gclid is kept 90 days in localStorage ha_gclid after consent); ingestStripeSession records it in D1
   ad_conversions; /ads/commands lists pending ones (kv ads_offline_enabled=true); the hourly script uploads them and reports back.
   The older website-tag action "Purchase" (fires on /thanks) is also primary but never fires, because Stripe can't redirect there (restricted key
   lacks Payment Links permissions; Chrome's Stripe login is Reece's Refined Business Consulting account, never use it). If redirects are
