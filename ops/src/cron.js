@@ -25,7 +25,7 @@ export async function runScheduled(event, env) {
   await ensureSchema(env);
   const d = new Date(event.scheduledTime || Date.now());
   const jobs = [checkShipping(env), retryStuck(env), pollEtsy(env), reconcileStripe(env), creditWatch(env), etsyApprovalWatch(env), sendOutbox(env), voucherSafetyNet(env), sampleFollowUp(env), syncLedger(env), etsyListingStats(env)]; // stripeRedirectsOnce: off until the Stripe key has Payment Links read+write
-  if (d.getUTCHours() === 10 && d.getUTCMinutes() < 30) jobs.push(startDailyOutreach(env, d));
+  if (d.getUTCHours() >= 10 && d.getUTCHours() <= 16 && d.getUTCMinutes() < 30) jobs.push(startDailyOutreach(env, d)); // 10:00 normally; later hours catch a missed start (it runs once a day)
   if (d.getUTCDay() === 1 && d.getUTCHours() === 9 && d.getUTCMinutes() < 30) jobs.push(weeklySummary(env)); // after the growth agent, so its plan is included
   if (d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'ops', d.toISOString().slice(0, 10)));
   if (d.getUTCDay() === 1 && d.getUTCHours() === 7 && d.getUTCMinutes() < 30) jobs.push(startAgent(env, 'growth', d.toISOString().slice(0, 10)));

@@ -8,7 +8,7 @@ import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { claude, MODELS, webSearchTool, parseJson } from './claude.js';
 import { kvGet, kvSet, now, logEvent, extractJson, ensureSchema, BRAND } from './util.js';
 import { sendMail } from './mail.js';
-import { outreachPaused, outreachPerDayOverride } from './controls.js';
+import { outreachPaused, outreachPerDayOverride, creditReserveHit } from './controls.js';
 import { pickVariant } from './variants.js';
 
 // Worked through in order; each run moves on to the next area when the pool runs low.
@@ -354,7 +354,19 @@ export class OutreachWorkflow extends WorkflowEntrypoint {
 // Called by the cron: weekdays at 10:00 UK time, once a day.
 export async function startDailyOutreach(env, d = new Date()) {
   const day = d.getUTCDay();
-  if (day === 0 || day === 6 || await outreachPaused(env)) return { skipped: 'weekend or paused' };
+  if (day === 0 || day === 6) return { skipped: 'weekend' };
+  if (await outreachPaused(env)) {
+    // Paused only because the Claude credit is nearly used up (9 Dec: no emails for two days)? Follow-ups cost no credit
+    // (they're templates), so keep sending those; new agencies wait for the top-up.
+    const manual = env.OUTREACH_PAUSED === 'true' || (await kvGet(env, 'agent_outreach_paused')) === 'true';
+    if (manual || !(await creditReserveHit(env))) return { skipped: 'paused' };
+    const done = await kvGet(env, 'followups_only_' + d.toISOString().slice(0, 10));
+    if (done) return { skipped: 'follow-ups already sent today' };
+    await kvSet(env, 'followups_only_' + d.toISOString().slice(0, 10), '1');
+    const follow = await sendFollowUps(env);
+    await logEvent(env, null, 'outreach_day', { target: 0, started: 0, follow, credit_paused: true });
+    return { followUpsOnly: follow };
+  }
   const id = `outreach-${d.toISOString().slice(0, 10)}`;
   try {
     await env.OUTREACH_FLOW.create({ id });
