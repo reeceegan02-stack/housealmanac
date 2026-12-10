@@ -70,7 +70,8 @@ an order has a FORMAT (`product`: framed, unframed, framed-a2, unframed-a2, digi
   same key as the dashboard). All five checks passed on 3 Dec. `marketing/samples.txt` + the "Fetch samples" GitHub Action copy finished
   check-order artwork into `marketing/samples/` (the only way to see artwork from a cloud session: the container can't reach the worker).
   Tests: `cd ops && npm ci && node test/compose.test.mjs && node test/editions.test.mjs`.
-- Proof vision check (checkProof) answers via a forced tool call `submit_check` since 7 Dec.
+- Proof vision check (checkProof) answers via a tool call `submit_check` since 7 Dec. The model rejected the forced
+  tool_choice with a 400 (7-10 Dec), so claude.js retries once with tool_choice auto (test/claude.test.mjs; `npm test` runs all three tests).
 - Not yet proven with real money: a paid order-form checkout end to end (checkout creation is tested live; the paid → order step is unit-tested).
 
 Stripe payment links: framed https://buy.stripe.com/4gM14p7UJfBSffW9512wU00 · unframed https://buy.stripe.com/00waEZ1wlblC5Fm3KH2wU01

@@ -35,6 +35,15 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-10 (code session) · No reviewer report (status.json `improvement` is null: the Claude credit reserve pauses the review,
+  as it does new agency emails; follow-ups still go out). Worked from the status snapshot instead. Shipped one fix:
+  - The 7 Dec forced tool call broke the proof check: from 11:22 that day every check failed with a 400 from the API about
+    tool_choice type "tool" (3 office previews fell back to plain intro emails). Strict orders (Christmas digital files, Etsy)
+    would have been held. The API client now retries once with tool_choice auto (test: ops/test/claude.test.mjs); the
+    improvement review had the same problem and gets the same fallback. Watch: "vision check unavailable" in qa_7d (target 0)
+    and the first digital order reaching file_sent.
+  Email test frozen at 6/6/6 first emails while outreach waits for a credit top-up (Reece: "not yet"); left running.
+  Google Ads: £174 of £280, 224 clicks, still no sale; the ad copy lives in Google Ads (needs a browser), so no change here.
 - 2026-12-07 (code session) · Improvement review had no report: the 10:01/10:06 failures were before the forced-tool fix went
   live (10:38), so it should report tonight at 19:00. Shipped three things:
   - Proof check answers through a forced tool call (as the review now does). Evidence: 2 checks in the week to 7 Dec failed with
