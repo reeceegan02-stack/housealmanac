@@ -294,7 +294,7 @@ ${edition === 'ourstory' ? `1. Are there ${(data.places || []).length} wide hist
 3. Is any text cut off, overlapping other elements, or running outside its box?
 4. Does the title read "${data.title}" and does the message box read: "${message}"?
 5. Any obvious spelling mistakes in large text?
-Submit your answer with the submit_check tool. ok=false only for real, visible problems.` },
+Submit your answer with the submit_check tool (if you cannot use it, reply with only a JSON object with ok, blocking_issues and minor_issues). ok=false only for real, visible problems.` },
         ] }],
       });
       const call = (reply?.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_check');

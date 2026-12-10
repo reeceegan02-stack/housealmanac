@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
-    "test": "node test/compose.test.mjs"
+    "test": "node test/compose.test.mjs && node test/editions.test.mjs && node test/claude.test.mjs"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "1.4.0",

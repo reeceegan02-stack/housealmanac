@@ -61,6 +61,14 @@ export async function claude(env, { model = MODELS.research, system, messages, m
       return { text, data };
     }
     lastErr = `${r.status} ${await r.text()}`;
+    // 7 Dec 2026: the model rejected a forced tool call (tool_choice type "tool") with a 400, so every proof check failed
+    // with "vision check unavailable" and strict orders (digital files, Etsy, office previews) were held. Fall back to
+    // letting the model choose (the prompts ask it to use the tool, and callers still parse JSON from text if it doesn't).
+    if (r.status === 400 && body.tool_choice && body.tool_choice.type !== 'auto' && /tool_choice/i.test(lastErr)) {
+      body.tool_choice = { type: 'auto' };
+      toolChoice = body.tool_choice; // pause_turn continuations reuse it
+      continue;
+    }
     if (r.status === 429 || r.status >= 500) {
       // Respect the rate-limit reset; outreach can run several research jobs close together.
       const wait = Math.min(60, Number(r.headers.get('retry-after')) || 15 * (attempt + 1));
