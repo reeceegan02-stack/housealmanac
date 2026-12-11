@@ -5,7 +5,7 @@ import { kvGet, kvSet, extractJson } from './util.js';
 // Prices are estimates per million tokens; web search is $10 per 1,000 searches.
 const PRICE = { 'claude-sonnet-5-5': [3, 15], 'claude-haiku-5-5': [1, 5] };
 export const PROMO_ENDS = '2026-11-24'; // free credit covers usage until then
-export const PREPAID_USD = 114;         // $20 bought 9 Nov + free $100 (21 Nov, to 24 Dec), less ~$6 the estimate undercounts (Console showed $103.12 left on 25 Nov when the estimate said $109)
+export const PREPAID_USD = 174;         // $20 bought 9 Nov + free $100 (21 Nov, to 24 Dec) + about $60 bought 11 Dec (Reece: £50; counted low in case of fees), less ~$6 the estimate undercounts
 
 async function trackUsage(env, model, u = {}) {
   try {

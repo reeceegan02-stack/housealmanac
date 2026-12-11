@@ -253,9 +253,9 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
 - `ops/` cloud operations worker · `site/` website · `pipeline/` print templates and render scripts · `marketing/` mockups, Etsy listing, ad copy · `business/` pricing model, ledger, prospects.
 
 ## Budget tracker (£2,000 all-in, from 9 Nov 2026)
-Spent to 4 Dec: £311.18 in business/ledger.csv (domain £4.10, test print £15.48, Cloudflare £3.90/mo, Claude credit £18.60, samples 1-3 £124.26,
+Spent to 11 Dec: £361.18 in business/ledger.csv (Claude top-up 11 Dec £50, domain £4.10, test print £15.48, Cloudflare £3.90/mo, Claude credit £18.60, samples 1-3 £124.26,
 Etsy £14.22 incl. £9.99 charged after the 2 Dec refund and 3 new listings £0.45, Google Ads £130.62 to 4 Dec). Revenue: £0 (first order, £39 Etsy, refunded 2 Dec: Northern Ireland).
 Claude: free $100 API credit to 24 Dec + $20 prepaid; top-up ($100, approved 18 Nov) not bought; next check 3 Dec. Org spend limit $200/month.
 Committed: 6 more free unframed samples × £21.66; Etsy Ads US$10/day to 31 Dec, set 7 Dec (Reece's yes 5 Dec, max ~£205; it spent US$23.91 in its first ~12 days, ~US$2/day, of the US$5 cap; the 31 Dec switch-off task logs the actual spend); Google Ads up to £280 total to 23 Dec.
-Claude top-up: Reece said "not yet" on 5 Dec, so agency outreach (and the email test) pauses itself when the credit reserve is reached, about Tue 8 Dec.
+Claude top-up: about £50 (~$60) bought by Reece 11 Dec; PREPAID_USD raised to 174, so agency outreach, the email test and the nightly review resume (paused 8-11 Dec by the credit reserve).
 Keep this line current; the weekly growth agent recomputes it from business/ledger.csv.
