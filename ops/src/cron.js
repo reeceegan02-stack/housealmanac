@@ -12,7 +12,7 @@ import { buildStatus, lastWorkflowError } from './status.js';
 import { startAgent } from './agent.js';
 import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 import { systemsCheck } from './check.js';
-import { PREPAID_USD } from './claude.js';
+import { PREPAID_USD, AUTO_RELOAD } from './claude.js';
 import { kvGet, kvSet } from './util.js';
 import { creditReserveHit } from './controls.js';
 import { syncLedger, etsyListingStats } from './metrics.js';
@@ -135,7 +135,7 @@ async function retryStuck(env) {
 // Warn once when the prepaid Claude credit is estimated to be under $5.
 async function creditWatch(env) {
   const used = Number(await kvGet(env, 'claude_usd_paid') || 0);
-  if (PREPAID_USD - used > 5 || await kvGet(env, 'claude_credit_warned')) return;
+  if (AUTO_RELOAD || PREPAID_USD - used > 5 || await kvGet(env, 'claude_credit_warned')) return;
   await kvSet(env, 'claude_credit_warned', new Date().toISOString());
   await sendMail(env, {
     to: BRAND.from, bcc: false, subject: 'ACTION NEEDED: Claude API credit is nearly used up',
@@ -178,7 +178,7 @@ export async function weeklySummary(env, { dry = false } = {}) {
     ...failing.map(k => `${k} is failing: ${sys[k].error}`),
     ...attention.map(a => `order ${a.id} needs attention: ${a.notes || ''}`),
     ...((imp && imp.at > new Date(Date.now() - 4 * 86400e3).toISOString() ? imp.findings || [] : []).filter(f => f.kind === 'owner').slice(0, 2).map(f => f.change)),
-    ...(PREPAID_USD - paidUsd < 8 && new Date().toISOString().slice(0, 10) >= '2026-11-20' ? [`Claude credit: about $${Math.max(0, PREPAID_USD - paidUsd).toFixed(0)} left; a top-up needs your yes`] : []),
+    ...(!AUTO_RELOAD && PREPAID_USD - paidUsd < 8 && new Date().toISOString().slice(0, 10) >= '2026-11-20' ? [`Claude credit: about $${Math.max(0, PREPAID_USD - paidUsd).toFixed(0)} left; a top-up needs your yes`] : []),
   ];
   const gbp = (p) => `£${(p / 100).toFixed(0)}`;
   const text = `Hi Reece,
@@ -194,7 +194,7 @@ Interested so far: ${st.interested || 0}. Free office samples sent: ${samples.us
 ${testLine}
 Google Ads: ${ads.connected ? `£${ads.last_7d.spend.toFixed(2)} spent this week (${ads.last_7d.clicks} clicks, ${ads.last_7d.conversions} sales tracked); £${ads.total.spend.toFixed(2)} of the £${ads.cap_gbp} cap so far.` : 'monitor not reporting yet.'}
 
-${improveText}${growthNote ? `Agent plan for this week:\n${growthNote.replace(/\*\*/g, '').slice(0, 1200)}\n\n` : ''}Running costs: Claude API about $${(promoUsd + paidUsd).toFixed(0)} used ($${promoUsd.toFixed(0)} of the free $100 until 24 Nov, then $${paidUsd.toFixed(0)} of about $${PREPAID_USD} credit: $20 prepaid + free $100 to 24 Dec).
+${improveText}${growthNote ? `Agent plan for this week:\n${growthNote.replace(/\*\*/g, '').slice(0, 1200)}\n\n` : ''}Running costs: Claude API about $${(promoUsd + paidUsd).toFixed(0)} used ($${promoUsd.toFixed(0)} of the free $100 until 24 Nov, then $${paidUsd.toFixed(0)} since${AUTO_RELOAD ? '; auto-reload is on, capped by the $200 monthly limit' : ` (of about $${PREPAID_USD} credit)`}).
 
 ${needs.length ? `Needs you:\n${needs.map(n => `- ${n}`).join('\n')}` : 'Nothing needs you this week.'}
 

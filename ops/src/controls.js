@@ -8,7 +8,8 @@ export async function outreachPaused(env) {
 // Keep the last few dollars of prepaid Claude credit for customer orders: outreach and pitches stop first.
 // (After a top-up, raise PREPAID_USD in claude.js.)
 export async function creditReserveHit(env) {
-  const { PROMO_ENDS, PREPAID_USD } = await import('./claude.js');
+  const { PROMO_ENDS, PREPAID_USD, AUTO_RELOAD } = await import('./claude.js');
+  if (AUTO_RELOAD) return false;
   if (new Date().toISOString().slice(0, 10) < PROMO_ENDS) return false;
   return Number(await kvGet(env, 'claude_usd_paid') || 0) >= PREPAID_USD - 6;
 }
