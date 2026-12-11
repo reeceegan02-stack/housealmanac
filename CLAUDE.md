@@ -197,7 +197,7 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   · POST /admin/outreach/run · POST /admin/outreach/find {area} · POST /admin/outreach/preview {email} · GET /admin/samples · GET /admin/check
   A restarted order reuses its saved research (data_json); set data_json to null first to force fresh research.
 - Claude API: Reece's Console org. Free $100 credit (29 Oct, to 24 Nov), $20 prepaid (bought 9 Nov), and another FREE $100 API credit granted
-  21 Nov (expires 24 Dec; $0 invoice, not a purchase). Balance $151.79 on 23 Nov before the 24 Nov expiry. Auto-reload ON since 11 Dec (Reece turned it on; AUTO_RELOAD=true in claude.js turns off the credit-reserve pause and low-credit warning; the $200 org monthly limit is the cap; log reload charges in the ledger from Console invoices).
+  21 Nov (expires 24 Dec; $0 invoice, not a purchase). Balance $151.79 on 23 Nov before the 24 Nov expiry. Auto-reload ON since 11 Dec (Reece turned it on: adds $60 when the balance falls to $10; AUTO_RELOAD=true in claude.js turns off the credit-reserve pause and low-credit warning; the $200 org monthly limit is the cap; log reload charges in the ledger from Console invoices).
   ORG MONTHLY SPEND LIMIT raised from $75 to $200 on 23 Nov (Reece said yes; $68.21 used then, resets the 1st). If it's ever hit, every API
   call fails (orders, inbox, outreach) until the 1st. Changing it charges nothing (credit is prepaid) but is an account setting: Reece's yes.
   ~$0.30 per order. The worker estimates usage (kv claude_usd_*) and emails hello@ when under ~$5 is left; top-ups need Reece's yes.
@@ -257,5 +257,5 @@ Spent to 11 Dec: £361.18 in business/ledger.csv (Claude top-up 11 Dec £50, dom
 Etsy £14.22 incl. £9.99 charged after the 2 Dec refund and 3 new listings £0.45, Google Ads £130.62 to 4 Dec). Revenue: £0 (first order, £39 Etsy, refunded 2 Dec: Northern Ireland).
 Claude: free $100 API credit to 24 Dec + $20 prepaid; top-up ($100, approved 18 Nov) not bought; next check 3 Dec. Org spend limit $200/month.
 Committed: 6 more free unframed samples × £21.66; Etsy Ads US$10/day to 31 Dec, set 7 Dec (Reece's yes 5 Dec, max ~£205; it spent US$23.91 in its first ~12 days, ~US$2/day, of the US$5 cap; the 31 Dec switch-off task logs the actual spend); Google Ads up to £280 total to 23 Dec.
-Claude top-up: about £50 (~$60) bought by Reece 11 Dec; PREPAID_USD raised to 174, so agency outreach, the email test and the nightly review resume (paused 8-11 Dec by the credit reserve). Auto-reload turned on by Reece the same day: Claude can now cost up to $200 (~£160) a month.
+Claude top-up: about £50 (~$60) bought by Reece 11 Dec; PREPAID_USD raised to 174, so agency outreach, the email test and the nightly review resume (paused 8-11 Dec by the credit reserve). Auto-reload turned on by Reece the same day ($60, about £48, each time the balance falls to $10): Claude can now cost up to $200 (~£160) a month.
 Keep this line current; the weekly growth agent recomputes it from business/ledger.csv.

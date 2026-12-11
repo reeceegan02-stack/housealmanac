@@ -6,7 +6,7 @@ import { kvGet, kvSet, extractJson } from './util.js';
 const PRICE = { 'claude-sonnet-5-5': [3, 15], 'claude-haiku-5-5': [1, 5] };
 export const PROMO_ENDS = '2026-11-24'; // free credit covers usage until then
 // Reece turned on auto-reload in the Console on 11 Dec 2026, so the credit no longer runs out: the reserve pause and the
-// low-credit warning are off. The org monthly spend limit ($200) is the cap. Set to false if he turns auto-reload off.
+// low-credit warning are off. The org monthly spend limit ($200) is the cap. Set to false if he turns auto-reload off. Settings: $60 added when the balance falls to $10.
 export const AUTO_RELOAD = true;
 export const PREPAID_USD = 174;         // $20 bought 9 Nov + free $100 (21 Nov, to 24 Dec) + about $60 bought 11 Dec (Reece: £50; counted low in case of fees), less ~$6 the estimate undercounts
 
