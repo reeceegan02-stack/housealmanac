@@ -30,7 +30,8 @@ export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the C
 export const OUTREACH_MAX_PER_DAY = 60;     // hard ceiling on new agencies a day (deliverability)
 // Reece asked on 13 Dec 2026 15:43 UK: "have the MD and FD send me an email now with a 3/6/12 month investor plan. Sales/costs/marketing etc".
 // The cron starts runInvestorPlan once for this request (a new request = a new timestamp here).
-export const INVESTOR_PLAN_REQUEST = '2026-12-13T16:25:00Z'; // 15:43 request; re-issued 16:25 after the first run sent nothing
+export const INVESTOR_PLAN_REQUEST = '2026-12-13T16:55:00Z'; // the 15:43 request, re-issued 16:25 and 16:55 after runs that sent nothing
+const PLAN_SAME_REQUEST = ['2026-12-13T15:43:00Z', '2026-12-13T16:25:00Z', INVESTOR_PLAN_REQUEST]; // sent for any of these = done
 const ROLES_DEPT = ['sales', 'marketing', 'website', 'ops'];
 export const ROLES = [...ROLES_DEPT, 'fd', 'md'];
 const TITLES = { md: 'Managing Director', fd: 'Finance Director', sales: 'Head of Sales (estate agents)', marketing: 'Head of Marketing (Google Ads and Etsy)',
@@ -393,6 +394,7 @@ const TOOLS = {
         if (!ctx.planDue) return 'Not allowed: the investor plan is only sent when the investor asks for one.';
         if ((await kvGet(env, 'investor_plan_sent_for')) === INVESTOR_PLAN_REQUEST) return 'The plan for this request was already sent.';
         await kvSet(env, 'investor_plan_sent_for', INVESTOR_PLAN_REQUEST);
+  await stage(`sent (${body.length} characters)`);
       } else if (kind === 'monthly_pack') {
         if (!ctx.packDue) return 'Not allowed: the monthly pack goes on the first working day of the month only.';
         if (await kvGet(env, `investor_pack_${month()}`)) return 'This month\'s pack was already sent.';
@@ -614,6 +616,7 @@ export async function companySnapshot(env, { full = false } = {}) {
     actions_open: actions.open.map(strip), actions_done_7d: actions.done_7d.map(a => ({ id: a.id, owner: a.owner, title: a.title, result: a.result })),
     budget_plan: await getBudgetPlan(env), investor_last: (JSON.parse(await kvGet(env, 'investor_last') || 'null') || {}).at || null,
     alerts_open: (await env.DB.prepare(`SELECT kind, count(*) n FROM company_alerts WHERE status = 'open' GROUP BY kind`).all()).results,
+    investor_plan: JSON.parse(await kvGet(env, 'investor_plan_status') || 'null'),
     ...(full ? { numbers: card } : {}),
   };
 }
@@ -658,10 +661,18 @@ Investment: £2,000 all-in from Reece (9 Nov 2026); his stated ambition is to gr
 export async function runInvestorPlan(env) {
   // Text in, text out (13 Dec: the first version handed the plan over through tool calls with a 4,000-token limit and nothing
   // was sent). The FD writes the numbers, the MD writes the email from them, and this code sends it.
-  if (['2026-12-13T15:43:00Z', INVESTOR_PLAN_REQUEST].includes(await kvGet(env, 'investor_plan_sent_for'))) return { final: 'Already sent.', log: [] };
+  if (PLAN_SAME_REQUEST.includes(await kvGet(env, 'investor_plan_sent_for'))) return { final: 'Already sent.', log: [] };
   const lock = await kvGet(env, 'investor_plan_lock'); // one writer at a time (a retried older run must not send a second copy)
   if (lock && Date.parse(lock) > Date.now() - 15 * 60e3) return { final: 'Another plan run is in progress.', log: [] };
   await kvSet(env, 'investor_plan_lock', new Date().toISOString());
+  const stage = (x) => kvSet(env, 'investor_plan_status', JSON.stringify({ at: new Date().toISOString(), request: INVESTOR_PLAN_REQUEST, stage: x }));
+  try { return await writeAndSendPlan(env, stage); }
+  catch (e) { await stage(`failed: ${String(e.message).slice(0, 300)}`); throw e; }
+  finally { await kvSet(env, 'investor_plan_lock', ''); }
+}
+
+async function writeAndSendPlan(env, stage) {
+  await stage('started');
   const card = await scorecard(env);
   const reports = await lastReports(env, [...ROLES_DEPT, 'fd', 'md']);
   const plan = await getBudgetPlan(env);
@@ -684,6 +695,7 @@ Write it as plain text (no preamble):
 5. Decision gates: the numbers at which a channel should be stopped, held or scaled.
 Be honest: if the downside is that the business doesn't find buyers, say when the money would run out.` }] })).text;
   await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(fd).slice(0, 12000) }));
+  await stage(`FD numbers written (${String(fd || '').length} characters)`);
 
   const md = (await claude(env, { model: MODELS.research, maxTokens: 8000, system: `You are the ${TITLES.md}. ${RULES}`,
     messages: [{ role: 'user', content: `The investor (Reece) has asked the MD and FD for a 3, 6 and 12-month investor plan covering sales, costs and marketing. Write the email body now; it goes to him as written, from both of you.
@@ -704,16 +716,18 @@ Write only the email body (no subject line, no preamble, no notes to me), plain 
 Be candid: no paid order yet; don't promise what the evidence doesn't support. On the £1m a year ambition, say honestly what it would take and how far away it is.
 End with: "Managing Director and Finance Director, House Almanac".` }] })).text;
   const body = String(md || '').trim();
+  await stage(`MD plan written (${body.length} characters)`);
   if (body.length < 800) throw new Error(`The MD's plan came back too short (${body.length} characters)`);
   await sendMail(env, { to: BRAND.from, bcc: false, subject: 'House Almanac investor: 3, 6 and 12-month plan', text: body.slice(0, 15000) });
   await kvSet(env, 'investor_plan_sent_for', INVESTOR_PLAN_REQUEST);
+  await stage(`sent (${body.length} characters)`);
   await kvSet(env, 'investor_last', JSON.stringify({ at: new Date().toISOString(), kind: 'investor_plan', subject: '3, 6 and 12-month plan', text: body.slice(0, 12000) }));
   await logEvent(env, null, 'investor_email', { kind: 'investor_plan', chars: body.length });
   return { final: `Investor plan sent (${body.length} characters).`, log: [] };
 }
 
 export async function investorPlanCron(env, d, startAgent) {
-  if (['2026-12-13T15:43:00Z', INVESTOR_PLAN_REQUEST].includes(await kvGet(env, 'investor_plan_sent_for'))) return null;
+  if (PLAN_SAME_REQUEST.includes(await kvGet(env, 'investor_plan_sent_for'))) return null;
   if (d.toISOString() < INVESTOR_PLAN_REQUEST) return null;
   const tried = await kvGet(env, 'investor_plan_tried');
   if (tried && tried.startsWith(INVESTOR_PLAN_REQUEST) && Date.parse(tried.split('|')[1]) > d.getTime() - 2 * 3600e3) return null;
