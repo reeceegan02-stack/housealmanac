@@ -34,7 +34,7 @@ export async function handleInbound(message, env, ctx) {
     const toUs = (mail.to || []).some(a => String(a.address || '').toLowerCase() === BRAND.from);
     // Since 13 Dec 2026 Reece is an investor: only the MD's investor emails reach him. Every other alert (ACTION NEEDED,
     // decisions) goes to the team's queue, where the Head of Operations and the MD deal with it (company.js).
-    if (toUs && /^House Almanac investor:/i.test(subject)) await forward();
+    if (toUs && /^((re|fwd?):\s*)*House Almanac investor:/i.test(subject)) await forward(); // the MD's emails and its replies to Reece
     else if (toUs) await env.DB.prepare(`INSERT INTO company_alerts (at, kind, from_email, subject, body, status) VALUES (?, 'system', ?, ?, ?, 'open')`)
       .bind(now(), from, subject.slice(0, 300), String(mail.text || htmlToText(mail.html || '')).slice(0, 6000)).run();
     await logEvent(env, null, 'inbox_own', { subject, forwarded });
@@ -81,6 +81,13 @@ async function handleExternal(env, message, mail, from, subject, forward, wasFor
   const fullText = (mail.text || htmlToText(mail.html || '')).slice(0, 20000);
   if (env.FORWARD_TO && from === env.FORWARD_TO.toLowerCase() && /etsy/i.test(fullText) && /(made a sale|order number|order #|receipt|transaction)/i.test(fullText)) {
     return handleEtsyForward(env, fullText, subject);
+  }
+
+  // 0b. Reece writing to the MD and FD: a reply to an investor email, or anything else from his Gmail. The answer goes back to
+  // hello@ with an investor subject, so it reaches only his Gmail (never the sender of this email).
+  const fromOwner = env.FORWARD_TO && from === env.FORWARD_TO.toLowerCase();
+  if (fromOwner || /House Almanac investor:/i.test(subject)) {
+    return handleInvestorMail(env, message, mail, { from, subject, fromOwner });
   }
 
   // 1. Customer order?
@@ -547,6 +554,33 @@ async function totalSamples(env) {
 export async function alert(env, subject, detail) {
   await logEvent(env, null, 'alert', { subject, detail });
   await sendMail(env, { to: BRAND.from, bcc: false, subject: 'ACTION NEEDED: ' + subject, text: String(detail) });
+}
+
+// Did the sender's own mail server sign this (DKIM/DMARC pass for its domain, as recorded by the receiving server)? Used so that only
+// genuine mail from Reece's Gmail can change anything; answering is always safe, because answers go only to his Gmail.
+export function senderVerified(headers, from) {
+  const dom = String(from).split('@')[1];
+  if (!dom) return false;
+  const auth = ['authentication-results', 'arc-authentication-results'].map(h => headers.get(h) || '').join(' ').toLowerCase();
+  const d = dom.replace(/\./g, '\\.');
+  return new RegExp(`dkim=pass[^;]*header\\.(d=|i=@)${d}(?![\\w.-])`).test(auth) || new RegExp(`dmarc=pass[^;]*header\\.from=${d}(?![\\w.-])`).test(auth);
+}
+
+async function handleInvestorMail(env, message, mail, { from, subject, fromOwner }) {
+  const text = String(mail.text || htmlToText(mail.html || ''));
+  // Cut the quoted email he replied to (Gmail: "On <date>, House Almanac <hello@…> wrote:", sometimes over two lines).
+  const cut = text.search(/\n[ \t]*On [^\n]{0,200}(\n[^\n]{0,200})?wrote:[ \t]*\r?\n/);
+  const body = stripQuoted(cut > 0 ? text.slice(0, cut) : text).slice(0, 6000);
+  const verified = fromOwner && senderVerified(message.headers, from) ? 1 : 0;
+  const today = now().slice(0, 10);
+  const n = await env.DB.prepare(`SELECT count(*) n FROM investor_messages WHERE at >= ?`).bind(today).first('n');
+  if (n >= 20 || !body.trim()) { await logEvent(env, null, 'investor_mail_skipped', { subject, reason: n >= 20 ? 'daily cap' : 'empty' }); return; }
+  const r = await env.DB.prepare(`INSERT INTO investor_messages (at, from_email, subject, body, message_id, verified, status) VALUES (?, ?, ?, ?, ?, ?, 'open')`)
+    .bind(now(), from, subject.slice(0, 300), body, String(mail.messageId || '').slice(0, 300), verified).run();
+  const id = r.meta?.last_row_id;
+  await logEvent(env, null, 'investor_mail', { id, verified, owner: !!fromOwner, auth: (message.headers.get('arc-authentication-results') || message.headers.get('authentication-results') || 'none').slice(0, 300) });
+  const { startAgent } = await import('./agent.js');
+  await startAgent(env, 'investor_reply', String(id));
 }
 
 function stripQuoted(t) {

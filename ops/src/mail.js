@@ -5,7 +5,8 @@ import { BRAND, esc, base64ToBytes, logEvent } from './util.js';
 
 // inlineImage: { bytes, filename, url } shows the picture in the email body (cid) and adds a "view it online" link,
 // so it can be seen even where attachments are stripped or blocked.
-export async function sendMail(env, { to, subject, text, html, attachments, inlineImage, orderId, fromName = 'House Almanac', bcc = true, dedupeDays = 0, tag, variant }) {
+// headers: optional threading headers (In-Reply-To, References), which the Email Service allows.
+export async function sendMail(env, { to, subject, text, html, attachments, inlineImage, orderId, fromName = 'House Almanac', bcc = true, dedupeDays = 0, tag, variant, headers }) {
   // Outreach guard: never send the same email to the same address twice within dedupeDays (e.g. on a retry).
   if (dedupeDays) {
     const dup = await env.DB.prepare(`SELECT 1 FROM events WHERE kind = 'email_sent' AND lower(json_extract(detail, '$.to')) = lower(?) AND json_extract(detail, '$.subject') = ? AND at >= ? LIMIT 1`)
@@ -25,7 +26,10 @@ export async function sendMail(env, { to, subject, text, html, attachments, inli
   const atts = [...(attachments || [])];
   if (inlineImage) atts.push({ content: inlineImage.bytes, filename: inlineImage.filename, type: inlineImage.type || 'image/jpeg', disposition: 'inline', contentId: 'print' });
   if (atts.length) msg.attachments = atts.map(a => ({ ...a, content: typeof a.content === 'string' ? base64ToBytes(a.content) : a.content }));
-  const res = await env.EMAIL.send(msg);
+  if (headers && Object.keys(headers).length) msg.headers = headers;
+  let res;
+  try { res = await env.EMAIL.send(msg); }
+  catch (e) { if (!msg.headers) throw e; delete msg.headers; res = await env.EMAIL.send(msg); } // never lose an email over threading headers
   await logEvent(env, orderId, 'email_sent', { to, subject, id: res?.messageId, ...(tag ? { tag } : {}), ...(variant ? { variant } : {}) }); // tag/variant: agency outreach (variants.js)
   return res;
 }

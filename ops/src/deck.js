@@ -26,7 +26,8 @@ async function renderDeck(env, html) {
 
 // deck: from cleanDeck(). kpis: computed headline numbers. subject: without the 'House Almanac investor:' prefix (added here; the inbox
 // forwards only that prefix to Reece). Returns the plain-text version (kept as the record).
-export async function sendDeck(env, { subject, title, deck, kpis, signoff = 'Managing Director and Finance Director, House Almanac' }) {
+// Replies to Reece pass rawSubject (already 'Re: House Almanac investor: ...'), intro (the answer above the slides) and threading headers.
+export async function sendDeck(env, { subject, title, deck, kpis, signoff = 'Managing Director and Finance Director, House Almanac', rawSubject, intro, headers, fromName = 'House Almanac' }) {
   const date = new Date().toISOString();
   const meta = { title, date };
   const { slides, pdf } = await renderDeck(env, deckHtml(deck, kpis, meta));
@@ -34,18 +35,20 @@ export async function sendDeck(env, { subject, title, deck, kpis, signoff = 'Man
   await env.FILES.put(`${base}.pdf`, pdf, { metadata: { type: 'application/pdf' } });
   const pdfUrl = `${env.PUBLIC_BASE}/f/${base}.pdf`;
   const fileName = `House-Almanac-${title.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${date.slice(0, 10)}.pdf`;
-  const text = `${deckText(deck, kpis, meta)}\n\nThe slides: ${pdfUrl}\n\n${signoff}`;
+  const reply = 'Questions or instructions? Just reply to this email: the MD and FD will answer.';
+  const text = `${intro ? intro + '\n\n' : ''}${deckText(deck, kpis, meta)}\n\nThe slides: ${pdfUrl}\n${reply}\n\n${signoff}`;
   const img = (i) => `<p style="margin:0 0 14px"><img src="cid:slide${i + 1}" alt="Slide ${i + 1} of 5" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:1px solid #ddd2bf;border-radius:6px"></p>`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.45;color:#2a241e;max-width:600px">
-<p style="margin:0 0 6px"><b>${esc(deck.verdict)}</b></p>
+${intro ? `<div style="margin:0 0 16px">${esc(intro).replace(/\n/g, '<br>')}</div>` : ''}<p style="margin:0 0 6px"><b>${esc(deck.verdict)}</b></p>
 <p style="margin:0 0 16px;color:#5b5145">Needed from you: ${esc(deck.ask)}</p>
 ${slides.map((_, i) => img(i)).join('\n')}
-<p style="margin:4px 0 0;font-size:13px;color:#62584c">PDF attached. Can't see the slides? <a href="${esc(pdfUrl)}" style="color:#9c3f2a">Open them here</a>.<br>${esc(signoff)}</p></div>`;
+<p style="margin:4px 0 0;font-size:13px;color:#62584c">PDF attached. Can't see the slides? <a href="${esc(pdfUrl)}" style="color:#9c3f2a">Open them here</a>.<br>${esc(reply)}<br>${esc(signoff)}</p></div>`;
   const attachments = [
     ...slides.map((b, i) => ({ content: b, filename: `slide-${i + 1}.jpg`, type: 'image/jpeg', disposition: 'inline', contentId: `slide${i + 1}` })),
     { content: pdf, filename: fileName, type: 'application/pdf', disposition: 'attachment' },
   ];
-  await sendMail(env, { to: BRAND.from, bcc: false, subject: `House Almanac investor: ${String(subject).replace(/^House Almanac investor:\s*/i, '')}`.slice(0, 160), text, html, attachments });
+  await sendMail(env, { to: BRAND.from, bcc: false, fromName, headers,
+    subject: rawSubject || `House Almanac investor: ${String(subject).replace(/^House Almanac investor:\s*/i, '')}`.slice(0, 160), text, html, attachments });
   await logEvent(env, null, 'investor_deck', { title, pdf: `${base}.pdf`, bytes: pdf.length + slides.reduce((t, b) => t + b.length, 0) });
   return { text, pdfUrl };
 }

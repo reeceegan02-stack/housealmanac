@@ -59,6 +59,8 @@ const SCHEMA = [
   // The company team (13 Dec 2026, company.js): actions the MD assigns, and alerts/customer escalations the team handles instead of Reece.
   `CREATE TABLE IF NOT EXISTS company_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, owner TEXT, title TEXT, detail TEXT, due TEXT, status TEXT, updated_at TEXT, result TEXT, created_by TEXT)`,
   `CREATE TABLE IF NOT EXISTS company_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, kind TEXT, from_email TEXT, subject TEXT, body TEXT, order_id TEXT, suggestion TEXT, status TEXT, handled_at TEXT, handled_by TEXT, reply TEXT)`,
+  // Reece writing to the MD/FD (13 Dec 2026: replies to investor emails, or any email from his Gmail): answered by the MD with the FD.
+  `CREATE TABLE IF NOT EXISTS investor_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, from_email TEXT, subject TEXT, body TEXT, message_id TEXT, verified INTEGER, status TEXT, tries INTEGER DEFAULT 0, replied_at TEXT, reply TEXT)`,
 ];
 
 // Additive changes to existing tables (each runs once; "duplicate column" errors are ignored).
@@ -127,7 +129,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-13.3';
+export const CODE_VERSION = '2026-12-13.4';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }

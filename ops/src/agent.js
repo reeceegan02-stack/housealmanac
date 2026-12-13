@@ -21,7 +21,7 @@ import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 const today = () => new Date().toISOString().slice(0, 10);
 
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
-import { ROLES as COMPANY_ROLES, runCompanyRole, runInvestorPlan } from './company.js';
+import { ROLES as COMPANY_ROLES, runCompanyRole, runInvestorPlan, runInvestorReplies } from './company.js';
 
 // ---------- tools ----------
 const TOOLS = {
@@ -266,6 +266,7 @@ export class AgentWorkflow extends WorkflowEntrypoint {
       let r;
       try {
         r = which === 'investor_plan' ? await runInvestorPlan(env)
+          : which === 'investor_reply' ? await runInvestorReplies(env)
           : COMPANY_ROLES.includes(which) ? await runCompanyRole(env, which)
           : which === 'growth' ? await growthAgent(env) : which === 'improve' ? await improveAgent(env) : await opsAgent(env);
       } catch (e) {

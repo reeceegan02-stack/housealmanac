@@ -36,6 +36,8 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-13 · Reece can reply to any investor email (or email hello@ from his Gmail) and the MD and FD answer in the same thread within
+  minutes; they act on instructions only when the email is verified as his. Every deck now says "just reply".
 - 2026-12-13 · Investor emails are now a five-slide deck (Reece: too long, wants high-level slides, not the workings): ops/src/deck-html.js,
   deck.js; plan re-sent as slides; monthly pack, funding request and plan all use it.
 - 2026-12-13 · Fix: long replies came back empty (the model's thinking counts towards the reply limit, so the investor plan and the

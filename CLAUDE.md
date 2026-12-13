@@ -251,6 +251,13 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   3/6/12 months (base case, downside/upside) · 5 good/bad/rewards/risks + "needed from you". Rendered by Browser Rendering; the email has a
   two-line top (verdict, what's needed), the slides inline as pictures, the PDF attached and kept in FILES (deck-*.pdf). owner_only notes
   stay text, under 80 words. email_investor rejects text for the deck kinds.
+  **Reece can reply (13 Dec 19:09: "respond to the email like back to the FD/MD with questions or anything").** Any email from his Gmail
+  (FORWARD_TO) to hello@, or any reply with "House Almanac investor:" in the subject, goes to D1 investor_messages (inbox.js
+  handleInvestorMail; quoted text cut) and starts agent investor_reply at once (cron catch-up after 10 min, 3 tries). The MD answers with
+  the FD's numbers (company.js runInvestorReplies, tool reply_to_investor; can add a revised deck), in the same Gmail thread
+  (In-Reply-To/References headers; subject "Re: House Almanac investor: ..."; the inbox forwards that prefix). It can act on what he asks
+  with its normal tools only when the mail is verified as his (DKIM/DMARC pass for gmail.com in the receiving headers, senderVerified);
+  otherwise it answers and assigns. Answers only ever go to hello@ → his Gmail, never to the sender. Cap 20 a day. Nothing can spend money.
   Investor plan on request: Reece asked 13 Dec for a 3/6/12-month plan from the MD and FD. company.js INVESTOR_PLAN_REQUEST (a timestamp)
   makes the cron run runInvestorPlan once: the FD files the numbers (KV investor_plan_fd), the MD emails the plan (email_investor kind
   investor_plan). For a new request, set a new timestamp and deploy.
