@@ -244,6 +244,9 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   Browser jobs (owner browser) are done by the scheduled task "House Almanac browser jobs" when the laptop and Chrome are on; they too
   write "action #N" in the Log. Claude spend per calendar month is tracked in KV claude_usd_m_YYYY-MM (the $200 org limit).
   Dashboard: "The team" section shows targets vs actuals, today's reports and open actions. status.json `company` is the scrubbed version.
+  Investor plan on request: Reece asked 13 Dec for a 3/6/12-month plan from the MD and FD. company.js INVESTOR_PLAN_REQUEST (a timestamp)
+  makes the cron run runInvestorPlan once: the FD files the numbers (KV investor_plan_fd), the MD emails the plan (email_investor kind
+  investor_plan). For a new request, set a new timestamp and deploy.
 - **Older in-worker agents** (`ops/src/agent.js`): the daily ops agent and weekly growth agent are no longer scheduled (the team replaced
   them, 13 Dec); the improvement reviewer still runs every evening as R&D:
   - Daily ops agent 07:00 UTC: reads the snapshot; can restart stuck orders, pause/resume outreach (kv agent_outreach_paused),

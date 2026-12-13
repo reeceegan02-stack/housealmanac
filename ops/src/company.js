@@ -28,6 +28,9 @@ import { outreachPaused, outreachPerDayOverride } from './controls.js';
 export const BUDGET_GBP = 2000;           // Reece's investment, all-in (9 Nov 2026)
 export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the Claude Console (every API call fails above it)
 export const OUTREACH_MAX_PER_DAY = 60;     // hard ceiling on new agencies a day (deliverability)
+// Reece asked on 13 Dec 2026 15:43 UK: "have the MD and FD send me an email now with a 3/6/12 month investor plan. Sales/costs/marketing etc".
+// The cron starts runInvestorPlan once for this request (a new request = a new timestamp here).
+export const INVESTOR_PLAN_REQUEST = '2026-12-13T15:43:00Z';
 const ROLES_DEPT = ['sales', 'marketing', 'website', 'ops'];
 export const ROLES = [...ROLES_DEPT, 'fd', 'md'];
 const TITLES = { md: 'Managing Director', fd: 'Finance Director', sales: 'Head of Sales (estate agents)', marketing: 'Head of Marketing (Google Ads and Etsy)',
@@ -321,6 +324,17 @@ const TOOLS = {
       return r.meta?.changes ? `Alert ${alert_id} resolved.` : 'No such open alert.';
     },
   },
+  submit_plan_numbers: {
+    def: { name: 'submit_plan_numbers', description: 'FD only, for the investor plan: file the financial plan (base, upside and downside cases at 3, 6 and 12 months) as plain text with the figures and the assumptions behind them.',
+      input_schema: { type: 'object', required: ['plan'], properties: { plan: { type: 'string' } } } },
+    async run(env, { plan }, ctx) {
+      if (ctx.role !== 'fd') return 'Only the FD files the plan numbers.';
+      if (String(plan || '').length < 400) return 'Rejected: the plan needs the full figures and assumptions.';
+      await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(plan).slice(0, 12000) }));
+      ctx.reported = true;
+      return 'Plan numbers filed for the MD.';
+    },
+  },
   set_budget_plan: {
     def: { name: 'set_budget_plan', description: 'FD only: set the budget plan the team must work within. The total can never exceed the £2,000 investment; Claude usage must stay under the $200 monthly limit (every API call fails above it, including customer orders).',
       input_schema: { type: 'object', required: ['outreach_max_per_day', 'claude_month_usd_max', 'note'], properties: {
@@ -372,10 +386,14 @@ const TOOLS = {
   },
   email_investor: {
     def: { name: 'email_investor', description: 'MD only. Email Reece, the investor. Allowed for: the monthly investor pack (first working day of the month); a funding request if the company needs more than the £2,000; and owner_only, for something only he can physically do (sign in, an account setting, a charge on his card, or a customer refund the automatic rules do not cover), at most once a week and only when it blocks sales or a customer. Never day-to-day updates.',
-      input_schema: { type: 'object', required: ['kind', 'subject', 'text'], properties: { kind: { type: 'string', enum: ['monthly_pack', 'funding_request', 'owner_only'] }, subject: { type: 'string' }, text: { type: 'string' } } } },
+      input_schema: { type: 'object', required: ['kind', 'subject', 'text'], properties: { kind: { type: 'string', enum: ['monthly_pack', 'funding_request', 'owner_only', 'investor_plan'] }, subject: { type: 'string' }, text: { type: 'string' } } } },
     async run(env, { kind, subject, text }, ctx) {
       if (ctx.role !== 'md') return 'Only the MD contacts the investor.';
-      if (kind === 'monthly_pack') {
+      if (kind === 'investor_plan') {
+        if (!ctx.planDue) return 'Not allowed: the investor plan is only sent when the investor asks for one.';
+        if ((await kvGet(env, 'investor_plan_sent_for')) === INVESTOR_PLAN_REQUEST) return 'The plan for this request was already sent.';
+        await kvSet(env, 'investor_plan_sent_for', INVESTOR_PLAN_REQUEST);
+      } else if (kind === 'monthly_pack') {
         if (!ctx.packDue) return 'Not allowed: the monthly pack goes on the first working day of the month only.';
         if (await kvGet(env, `investor_pack_${month()}`)) return 'This month\'s pack was already sent.';
       } else if (kind === 'owner_only') {
@@ -431,7 +449,7 @@ async function runRole(env, role, { system, prompt, tools, model, maxTurns = 8, 
     messages.push({ role: 'user', content: results });
     if (ctx.reported) { final = text || 'Report filed.'; break; }
   }
-  if (!ctx.reported) {
+  if (!ctx.reported && !ctx.noReport) {
     await kvSet(env, `report_${role}`, JSON.stringify({ role, at: new Date().toISOString(), rag: 'amber', summary: S(final || '(no report filed)', 700), did: log.map(l => S(`${l.tool}: ${l.out}`, 200)).slice(0, 8), next: [], needs: [] }));
   }
   return { final: final || 'Report filed.', log };
@@ -625,4 +643,70 @@ export async function companyCron(env, d, startAgent) {
     jobs.push(startAgent(env, role, triedAt && triedAt.slice(0, 10) === today ? `${today}-r${d.getUTCHours()}` : today));
   }
   return Promise.all(jobs);
+}
+
+// ---------- the investor plan (on request): the FD builds the numbers, the MD writes the plan and emails it ----------
+const PLAN_FACTS = `Prices (free UK delivery, not VAT-registered) and what each costs us: unframed A3 £39 (Prodigi £21.66), framed A3 £89 (£51.66),
+unframed A2 £55 (£28.86), framed A2 £129 (£63.66), digital file £19 (about £0.30 of research); estate-agent completion gift £75 framed or £39
+unframed, then £65 with AGENCY10 (always paid up front). Stripe takes about 1.5% + 20p; Etsy takes about 6.5% + 4% + 40p a sale. Each order
+uses about $0.30 of Claude credit; each new estate agency emailed about $0.50 (finding it, researching its street, making its office print).
+Fixed costs: Cloudflare about £4 a month, domain £4 a year. Claude credit tops itself up ($60 each time) up to the $200 monthly limit.
+Google Ads: one Search campaign capped at £280 in total to 23 Dec, then off in January unless it has made a sale (agreed stop rule).
+Etsy: 9 listings; Etsy Ads US$10 a day to 31 Dec. Free unframed office samples for agencies £21.66 each (6 left of 9).
+Investment: £2,000 all-in from Reece (9 Nov 2026); his stated ambition is to grow towards £1m a year. Christmas posting closed 9 Dec.`;
+
+export async function runInvestorPlan(env) {
+  const card = await scorecard(env);
+  const reports = await lastReports(env, [...ROLES_DEPT, 'fd', 'md']);
+  const plan = await getBudgetPlan(env);
+  const imp = JSON.parse(await kvGet(env, 'improve_report') || 'null');
+  const history = `Five weeks of trading (live 9 Nov 2026). Scorecard now: ${JSON.stringify(card).slice(0, 9000)}
+Heads' latest reports: ${JSON.stringify(reports).slice(0, 6000)}
+R&D review: ${imp ? JSON.stringify({ summary: imp.summary, funnel: imp.funnel }).slice(0, 1500) : 'none'}`;
+
+  // 1. FD: the numbers.
+  await runRole(env, 'fd', { model: MODELS.research, maxTurns: 6, tools: ['submit_plan_numbers'], ctxExtra: { noReport: true },
+    system: `You are the ${TITLES.fd}. ${RULES}`,
+    prompt: `The investor has asked for a 3, 6 and 12-month plan. Build the financial side for the MD, from the evidence, not hope.
+Facts: ${PLAN_FACTS}
+${history}
+FD budget plan: ${JSON.stringify(plan)}
+
+File it with submit_plan_numbers, as plain text:
+1. Where the money is: spent so far against the £2,000 (the ledger lags Google Ads, so use the ads report for ads spend to date), what is committed to 31 Dec, and what is left.
+2. Unit economics per channel: margin per order after product, delivery, payment fees and Claude; cost to win an order on each channel so far, and what it would need to be.
+3. Three cases (downside, base, upside) at month 3 (March 2027), month 6 (June 2027) and month 12 (December 2027): orders a month by channel, revenue a month, costs a month (product, fees, ads, Claude, fixed), profit or loss a month, and cumulative cash used against the £2,000. Put each case's assumptions next to it (conversion rates, volumes, prices), anchored on what has actually happened: no paid order yet from about 260 Google Ads clicks, about 330 estate agencies emailed with a handful of positive replies and no paying agency, Etsy about 1,200 ad views and one order (refunded).
+4. Whether £2,000 is enough in each case, and if not, how much more and by when.
+5. Decision gates: the numbers by which a channel should be stopped, held or scaled.
+Be honest: if the downside is that the business doesn't find buyers, say when the money would run out and what stopping would cost.` });
+  const fd = JSON.parse(await kvGet(env, 'investor_plan_fd') || 'null');
+
+  // 2. MD: the plan, emailed.
+  return runRole(env, 'md', { model: MODELS.research, maxTurns: 6, ctxExtra: { card, planDue: true, noReport: true }, tools: ['email_investor'],
+    system: `You are the ${TITLES.md}. ${RULES}`,
+    prompt: `The investor (Reece) has asked the MD and FD for a 3, 6 and 12-month investor plan covering sales, costs and marketing. Write it and send it now with email_investor (kind "investor_plan"), from both of you.
+Facts: ${PLAN_FACTS}
+${history}
+The FD's numbers: ${fd ? fd.plan : '(the FD filed nothing: build the figures yourself from the facts above)'}
+
+The email (plain text, numbers first, about 900-1,300 words, short headings, simple aligned tables in plain text are fine):
+- Subject: "3, 6 and 12-month plan"
+- Summary: where the company is after five weeks, in four or five lines, including what isn't working.
+- Strategy: which customers and channels the company will focus on and why (estate agents' completion gifts, Etsy, Google Ads, the website, new products), and what it will stop.
+- Plan and targets for months 1-3 (Jan-Mar 2027), 3-6 (Apr-Jun) and 6-12 (Jul-Dec): sales by channel, marketing activity, product, operations.
+- Financials: the FD's base case at 3, 6 and 12 months (orders, revenue, costs, profit or loss, cash used against the £2,000), with downside and upside in one line each, and the key assumptions.
+- Decision gates: the numbers at which you will stop, hold or scale each channel, and when.
+- Funding: whether the £2,000 covers the plan; if it doesn't, how much more, when, and what it would buy. State it plainly as a request only if the base case needs it.
+- Risks, and what you need from the investor (only things only he can do, or "nothing").
+Be candid: no paid order yet; don't promise what the evidence doesn't support. The £1m a year ambition: say honestly what it would take and how far away it is.
+Sign off: "Managing Director and Finance Director, House Almanac". Then stop.` });
+}
+
+export async function investorPlanCron(env, d, startAgent) {
+  if ((await kvGet(env, 'investor_plan_sent_for')) === INVESTOR_PLAN_REQUEST) return null;
+  if (d.toISOString() < INVESTOR_PLAN_REQUEST) return null;
+  const tried = await kvGet(env, 'investor_plan_tried');
+  if (tried && tried.startsWith(INVESTOR_PLAN_REQUEST) && Date.parse(tried.split('|')[1]) > d.getTime() - 2 * 3600e3) return null;
+  await kvSet(env, 'investor_plan_tried', `${INVESTOR_PLAN_REQUEST}|${d.toISOString()}`);
+  return startAgent(env, 'investor_plan', d.toISOString().slice(0, 16).replace(/[:T]/g, '-'));
 }

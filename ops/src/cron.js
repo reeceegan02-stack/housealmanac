@@ -10,7 +10,7 @@ import { reconcileStripe } from './stripe-orders.js';
 import { sendOutbox } from './outbox.js';
 import { buildStatus, lastWorkflowError } from './status.js';
 import { startAgent } from './agent.js';
-import { companyCron } from './company.js';
+import { companyCron, investorPlanCron } from './company.js';
 import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 import { systemsCheck } from './check.js';
 import { PREPAID_USD, AUTO_RELOAD } from './claude.js';
@@ -28,7 +28,8 @@ export async function runScheduled(event, env) {
   const jobs = [checkShipping(env), retryStuck(env), pollEtsy(env), reconcileStripe(env), creditWatch(env), etsyApprovalWatch(env), sendOutbox(env), voucherSafetyNet(env), sampleFollowUp(env), syncLedger(env), etsyListingStats(env)]; // stripeRedirectsOnce: off until the Stripe key has Payment Links read+write
   if (d.getUTCHours() >= 10 && d.getUTCHours() <= 16 && d.getUTCMinutes() < 30) jobs.push(startDailyOutreach(env, d)); // 10:00 normally; later hours catch a missed start (it runs once a day)
   // 13 Dec 2026: Reece is an investor. No Monday email: the MD sends a monthly investor pack (company.js). weeklySummary stays for /admin/summary.
-  jobs.push(companyCron(env, d, startAgent)); // the team: heads 06:00, FD 06:30, MD 07:00 UTC, with catch-up (replaces the old ops and growth agents)
+  jobs.push(companyCron(env, d, startAgent));
+  jobs.push(investorPlanCron(env, d, startAgent)); // a 3/6/12-month plan when Reece asks for one (company.js INVESTOR_PLAN_REQUEST) // the team: heads 06:00, FD 06:30, MD 07:00 UTC, with catch-up (replaces the old ops and growth agents)
   // Improvement review every evening (Reece: "always looking"); the Monday and Thursday code sessions ship it. If there's no
   // report from the last 26 hours (a run failed, or none yet), try again at most every 3 hours, at any time of day.
   jobs.push((async () => {
