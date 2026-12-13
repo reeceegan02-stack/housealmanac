@@ -1,0 +1,628 @@
+// The company team (Reece, 13 Dec 2026): "THE MD should be setting the targets and holding agents accountable and working
+// with them to hit the targets... It should be one continuous loop. I should be used as an investor. I've provided 2k: the only
+// time you should be contacted is for the monthly update and if you need more than the 2k. Everything else sits with the MD and FD.
+// Whatever direction they think the company needs to take is what should happen."
+//
+// The loop, every day (UTC):
+//   06:00  department heads check their own numbers against the MD's targets, act with their own levers, work their open
+//          actions, and file a report: sales (estate-agent email), marketing (Google Ads + Etsy), website, operations.
+//   06:30  the finance director checks spend against the £2,000, the Claude monthly limit and runway, sets the budget plan
+//          (including the most new agencies a day the money allows) and files a report.
+//   07:00  the managing director reads the scorecard and every report, sets or changes targets, assigns actions with owners
+//          and due dates, chases overdue ones, changes direction where something isn't working, and queues code work for
+//          R&D (the Monday/Thursday Claude Code sessions) and browser work. On the first working day of the month the MD writes
+//          the investor pack, the only regular email to Reece; the MD may also email him if the company needs more than £2,000.
+//   19:00  R&D (the improvement reviewer in agent.js) reviews the evidence; its findings reach the MD next morning.
+// Agents have bounded tools only: none of them can spend money or move it. Anything that needs a new charge on Reece's card goes
+// into the investor pack's spend list, for his yes.
+import { claude, MODELS, AUTO_RELOAD } from './claude.js';
+import { kvGet, kvSet, logEvent, BRAND } from './util.js';
+import { buildStatus, scrub } from './status.js';
+import { adsDetailForAgent, queueNegatives, adsAdminCommand, ADS_CAP_GBP } from './ads.js';
+import { emailTestResults, FIRST_SQL, FOLLOW_SQL, POSITIVE } from './variants.js';
+import { sendMail } from './mail.js';
+import { KB } from './kb.js';
+import { startOrderWorkflow } from './orders.js';
+import { outreachPaused, outreachPerDayOverride } from './controls.js';
+
+export const BUDGET_GBP = 2000;           // Reece's investment, all-in (9 Nov 2026)
+export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the Claude Console (every API call fails above it)
+export const OUTREACH_MAX_PER_DAY = 60;     // hard ceiling on new agencies a day (deliverability)
+const ROLES_DEPT = ['sales', 'marketing', 'website', 'ops'];
+export const ROLES = [...ROLES_DEPT, 'fd', 'md'];
+const TITLES = { md: 'Managing Director', fd: 'Finance Director', sales: 'Head of Sales (estate agents)', marketing: 'Head of Marketing (Google Ads and Etsy)',
+  website: 'Head of Website', ops: 'Head of Operations (orders, printing, customer service)', rd: 'R&D (code changes, done twice a week)', browser: 'Browser jobs (done when a session with Chrome runs)' };
+
+const month = (d = new Date()) => d.toISOString().slice(0, 7);
+const iso = (daysAgo) => new Date(Date.now() - daysAgo * 86400e3).toISOString();
+const r2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
+
+// ---------- scorecard: the numbers every role is judged on (computed, never written by an agent) ----------
+export async function scorecard(env) {
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
+  const one = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).first()) || {};
+  const s7 = iso(7), s30 = iso(30);
+
+  // Sales: estate-agent email
+  // A weekday counts as covered when agency emails (first emails or follow-ups) actually went out that day.
+  const daily = await all(`SELECT substr(at, 1, 10) AS day, sum(CASE WHEN ${FIRST_SQL} THEN 1 ELSE 0 END) AS first, sum(CASE WHEN ${FOLLOW_SQL} THEN 1 ELSE 0 END) AS follow
+    FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ? GROUP BY day ORDER BY day`, s7);
+  const ranOn = new Set(daily.filter(d => (d.first || 0) + (d.follow || 0) > 0).map(d => d.day));
+  let weekdays = 0, missed = 0;
+  for (let i = 1; i <= 7; i++) { const d = new Date(Date.now() - i * 86400e3); if (d.getUTCDay() % 6 === 0) continue; weekdays++; if (!ranOn.has(d.toISOString().slice(0, 10))) missed++; }
+  const sent = await one(`SELECT sum(CASE WHEN ${FIRST_SQL} THEN 1 ELSE 0 END) AS first, sum(CASE WHEN ${FOLLOW_SQL} THEN 1 ELSE 0 END) AS follow
+    FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ?`, s7);
+  const pros = Object.fromEntries((await all(`SELECT status, count(*) n FROM prospects GROUP BY status`)).map(r => [r.status, r.n]));
+  const emailed = Object.entries(pros).filter(([k]) => !['new', 'unverified', 'preview_pending', 'send_failed'].includes(k)).reduce((t, [, n]) => t + n, 0);
+  const engaged = POSITIVE.reduce((t, k) => t + (pros[k] || 0), 0);
+  const replies7 = await all(`SELECT json_extract(detail, '$.intent') AS intent, count(*) n FROM events WHERE kind = 'agent_mail' AND at >= ? GROUP BY intent`, s7);
+  const positiveIntents = ['interested', 'office_print_yes', 'sample_with_details', 'free_print_request', 'question', 'enquiry'];
+  const samples = await one(`SELECT count(*) n FROM orders WHERE source = 'agent-sample'`);
+
+  // Orders and revenue
+  const paidWhere = `source NOT IN ('agent-preview', 'test', 'agent-sample', 'partner-proof') AND status NOT IN ('cancelled', 'refunded') AND coalesce(amount_pence, 0) > 0`;
+  const rev = await one(`SELECT count(*) n, round(coalesce(sum(amount_pence), 0) / 100.0, 2) gbp FROM orders WHERE ${paidWhere}`);
+  const rev30 = await one(`SELECT count(*) n, round(coalesce(sum(amount_pence), 0) / 100.0, 2) gbp FROM orders WHERE ${paidWhere} AND created_at >= ?`, s30);
+  const bySource30 = await all(`SELECT source, count(*) n FROM orders WHERE ${paidWhere} AND created_at >= ? GROUP BY source`, s30);
+  const payingAgencies = (pros.customer || 0);
+
+  // Marketing: Google Ads (hourly report) and Etsy (listing stats)
+  let ads = null;
+  try { const r = JSON.parse(await kvGet(env, 'ads_report') || 'null'); if (r) {
+    const tot = { spend: 0, clicks: 0, conv: 0 }, last7 = { spend: 0, clicks: 0, conv: 0 };
+    for (const d of r.days || []) { tot.spend += +d.cost || 0; tot.clicks += +d.clicks || 0; tot.conv += +d.conversions || 0;
+      if (d.date >= s7.slice(0, 10)) { last7.spend += +d.cost || 0; last7.clicks += +d.clicks || 0; last7.conv += +d.conversions || 0; } }
+    ads = { spend_total_gbp: r2(tot.spend), cap_gbp: ADS_CAP_GBP, clicks_total: tot.clicks, sales_total: tot.conv, spend_7d_gbp: r2(last7.spend), clicks_7d: last7.clicks, sales_7d: last7.conv,
+      cost_per_click_gbp: tot.clicks ? r2(tot.spend / tot.clicks) : null, report_at: r.at };
+  } } catch { /* none yet */ }
+  const etsyNow = await all(`SELECT listing_id, title, views, favourites FROM etsy_listing_stats WHERE day = (SELECT max(day) FROM etsy_listing_stats)`);
+  const etsyThen = Object.fromEntries((await all(`SELECT listing_id, views, favourites FROM etsy_listing_stats WHERE day = (SELECT min(day) FROM etsy_listing_stats WHERE day >= ?)`, s7.slice(0, 10))).map(r => [r.listing_id, r]));
+  const etsyViews7 = etsyNow.reduce((t, r) => t + Math.max(0, (r.views || 0) - (etsyThen[r.listing_id]?.views ?? r.views ?? 0)), 0);
+  const etsyFavs7 = etsyNow.reduce((t, r) => t + Math.max(0, (r.favourites || 0) - (etsyThen[r.listing_id]?.favourites ?? r.favourites ?? 0)), 0);
+  const etsyOrders30 = await one(`SELECT count(*) n FROM orders WHERE source = 'etsy' AND created_at >= ? AND status NOT IN ('cancelled', 'refunded')`, s30);
+
+  // Website
+  const views7 = await one(`SELECT coalesce(sum(n), 0) n FROM page_views WHERE day >= ?`, s7.slice(0, 10));
+  const checkouts7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout' AND at >= ?`, s7);
+  const checkoutErr7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout_error' AND at >= ?`, s7);
+  const webPaid7 = await one(`SELECT count(*) n FROM orders WHERE ${paidWhere} AND source NOT IN ('etsy', 'voucher') AND created_at >= ?`, s7);
+  const topPages = await all(`SELECT path, sum(n) views FROM page_views WHERE day >= ? GROUP BY path ORDER BY views DESC LIMIT 6`, s7.slice(0, 10));
+
+  // Operations
+  const stuck = await one(`SELECT count(*) n FROM orders WHERE status IN ('new', 'researching', 'revising') AND updated_at < ? AND source NOT IN ('test')`, iso(3 / 24));
+  const attention = await one(`SELECT count(*) n FROM orders WHERE status = 'needs_attention'`);
+  const escal7 = await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') = ? AND json_extract(detail, '$.subject') LIKE 'ACTION NEEDED%' AND at >= ?`, BRAND.from, s7);
+  const agentErr7 = await one(`SELECT count(*) n FROM events WHERE kind = 'agent_error' AND at >= ?`, s7);
+  const errors7 = await one(`SELECT count(*) n FROM events WHERE kind LIKE '%error%' AND kind != 'agent_error' AND at >= ?`, s7);
+  const qaFail7 = await one(`SELECT count(*) n FROM events WHERE kind = 'qa' AND (detail LIKE '%"ok":false%' OR detail LIKE '%unavailable%') AND at >= ?`, s7);
+  const alertsOpen = await one(`SELECT count(*) n, sum(CASE WHEN at < ? THEN 1 ELSE 0 END) old, sum(CASE WHEN kind = 'customer' THEN 1 ELSE 0 END) customers FROM company_alerts WHERE status = 'open'`, iso(1));
+
+  // Finance
+  const ledger = await one(`SELECT round(coalesce(sum(CASE WHEN type = 'cost' THEN amount_gbp END), 0), 2) spent FROM ledger`);
+  const ledger28 = await one(`SELECT round(coalesce(sum(CASE WHEN type = 'cost' THEN amount_gbp END), 0), 2) spent FROM ledger WHERE date >= ?`, iso(28).slice(0, 10));
+  const claudeMonth = r2(await kvGet(env, `claude_usd_m_${month()}`));
+  const dayOfMonth = new Date().getUTCDate(), daysInMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0)).getUTCDate();
+  const spent = Number(ledger.spent) || 0;
+  const weeklyBurn = r2((Number(ledger28.spent) || 0) / 4);
+
+  return {
+    at: new Date().toISOString(),
+    sales: {
+      first_emails_7d: sent.first || 0, follow_ups_7d: sent.follow || 0, weekdays_without_outreach_7d: missed, weekdays_7d: weekdays, emails_by_day_7d: daily,
+      outreach_paused: await outreachPaused(env), per_day_setting: await outreachPerDayOverride(env),
+      agencies_emailed_total: emailed, agencies_engaged_total: engaged, positive_per_100_total: emailed ? r2(100 * engaged / emailed) : null,
+      positive_replies_7d: replies7.filter(r => positiveIntents.includes(r.intent)).reduce((t, r) => t + r.n, 0),
+      no_thanks_7d: replies7.filter(r => ['not_interested', 'unsubscribe'].includes(r.intent)).reduce((t, r) => t + r.n, 0),
+      samples_total: samples.n || 0, paying_agencies: payingAgencies, unverified_found: pros.unverified || 0,
+      email_test: await emailTestResults(env).catch(() => null),
+    },
+    marketing: { google_ads: ads, etsy_views_7d: etsyViews7, etsy_favourites_7d: etsyFavs7, etsy_orders_30d: etsyOrders30.n || 0, etsy_listings: etsyNow.length,
+      etsy_ads_note: 'Etsy Ads spend and clicks are only visible in Shop Manager (browser); budget US$10/day to 31 Dec' },
+    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, checkout_errors_7d: checkoutErr7.n || 0, web_orders_7d: webPaid7.n || 0, top_pages_7d: topPages },
+    ops: { stuck_over_3h: stuck.n || 0, needs_attention: attention.n || 0, escalations_to_reece_7d: escal7.n || 0, agent_errors_7d: agentErr7.n || 0,
+      other_errors_7d: errors7.n || 0, proof_check_failures_7d: qaFail7.n || 0,
+      alerts_open: alertsOpen.n || 0, alerts_open_over_24h: alertsOpen.old || 0, customers_waiting: alertsOpen.customers || 0 },
+    finance: {
+      budget_gbp: BUDGET_GBP, spent_gbp: r2(spent), left_gbp: r2(BUDGET_GBP - spent), spent_last_28d_gbp: r2(ledger28.spent), weekly_burn_gbp: weeklyBurn,
+      runway_weeks: weeklyBurn > 0 ? r2((BUDGET_GBP - spent) / weeklyBurn) : null,
+      revenue_gbp: rev.gbp || 0, paid_orders: rev.n || 0, revenue_30d_gbp: rev30.gbp || 0, paid_orders_30d: rev30.n || 0, paid_by_source_30d: bySource30,
+      claude_usd_this_month: claudeMonth, claude_monthly_limit_usd: CLAUDE_MONTHLY_LIMIT_USD,
+      claude_usd_month_forecast: dayOfMonth ? r2(claudeMonth / dayOfMonth * daysInMonth) : null, claude_auto_reload: AUTO_RELOAD,
+      note: 'spent_gbp comes from business/ledger.csv (copied every 6 h); Google Ads is logged when billed, so the ads report runs ahead of the ledger',
+    },
+  };
+}
+
+// Pull a value from the scorecard by path, e.g. 'sales.first_emails_7d' or 'marketing.google_ads.sales_total'.
+const pick = (card, path) => String(path).split('.').reduce((o, k) => (o == null ? undefined : o[k]), card);
+export function grade(card, targets) {
+  return (targets || []).map(t => {
+    const v = pick(card, t.metric);
+    let rag = 'grey';
+    if (typeof v === 'number' && Number.isFinite(Number(t.value))) {
+      const goal = Number(t.value), ok = t.op === '<=' ? v <= goal : v >= goal;
+      const near = t.op === '<=' ? v <= goal * 1.2 + 0.5 : v >= goal * 0.8;
+      rag = ok ? 'green' : near ? 'amber' : 'red';
+    } else if (typeof v === 'boolean') rag = (String(v) === String(t.value)) ? 'green' : 'red';
+    return { ...t, actual: v ?? null, rag };
+  });
+}
+
+// Starting targets, until the MD sets its own on its first run.
+const SEED_TARGETS = [
+  { owner: 'sales', metric: 'sales.weekdays_without_outreach_7d', op: '<=', value: 0, why: 'agency emails must go out every weekday' },
+  { owner: 'sales', metric: 'sales.first_emails_7d', op: '>=', value: 150, why: 'about 30 new agencies a weekday' },
+  { owner: 'sales', metric: 'sales.positive_replies_7d', op: '>=', value: 3, why: 'replies are the lead indicator for paying agencies' },
+  { owner: 'marketing', metric: 'marketing.google_ads.sales_total', op: '>=', value: 1, why: 'first ad sale before the £280 cap is reached' },
+  { owner: 'marketing', metric: 'marketing.etsy_views_7d', op: '>=', value: 300, why: 'Etsy reach while Etsy Ads runs' },
+  { owner: 'website', metric: 'website.checkouts_started_7d', op: '>=', value: 3, why: 'visitors starting to buy' },
+  { owner: 'website', metric: 'website.checkout_errors_7d', op: '<=', value: 0, why: 'no broken checkouts' },
+  { owner: 'ops', metric: 'ops.stuck_over_3h', op: '<=', value: 0, why: 'no stuck orders' },
+  { owner: 'ops', metric: 'ops.alerts_open_over_24h', op: '<=', value: 0, why: 'every alert and customer escalation dealt with within a day' },
+  { owner: 'ops', metric: 'ops.agent_errors_7d', op: '<=', value: 0, why: 'every agent run must work' },
+  { owner: 'fd', metric: 'finance.claude_usd_month_forecast', op: '<=', value: 170, why: 'stay under the $200 Claude monthly limit with room for orders' },
+  { owner: 'fd', metric: 'finance.left_gbp', op: '>=', value: 0, why: 'stay inside the £2,000' },
+  { owner: 'md', metric: 'finance.paid_orders_30d', op: '>=', value: 3, why: 'the company needs paying customers' },
+];
+export async function getTargets(env) {
+  try { const t = JSON.parse(await kvGet(env, 'company_targets') || 'null'); if (t?.targets?.length) return t; } catch { /* seed */ }
+  return { set_at: null, set_by: 'seed', note: 'Starting targets until the MD sets its own.', targets: SEED_TARGETS };
+}
+export async function getBudgetPlan(env) {
+  try { return JSON.parse(await kvGet(env, 'budget_plan') || 'null') || {}; } catch { return {}; }
+}
+
+// ---------- alerts: customer escalations and system alerts the team handles (they used to go to Reece) ----------
+async function openAlerts(env, kind) {
+  return (await env.DB.prepare(`SELECT id, at, kind, from_email, subject, body, order_id, suggestion FROM company_alerts WHERE status = 'open' ${kind ? 'AND kind = ?' : ''} ORDER BY id LIMIT 25`)
+    .bind(...(kind ? [kind] : [])).all()).results.map(a => ({ ...a, body: String(a.body || '').slice(0, 2500), suggestion: String(a.suggestion || '').slice(0, 1500) }));
+}
+
+// ---------- actions: who does what by when ----------
+async function openActions(env, owner) {
+  const rows = (await env.DB.prepare(`SELECT id, created_at, owner, title, detail, due, status, updated_at, result, created_by FROM company_actions
+    WHERE status IN ('open', 'in_progress', 'blocked') ${owner ? 'AND owner = ?' : ''} ORDER BY due, id LIMIT 60`).bind(...(owner ? [owner] : [])).all()).results;
+  const today = new Date().toISOString().slice(0, 10);
+  return rows.map(r => ({ ...r, overdue: r.due && r.due < today }));
+}
+export async function actionsSummary(env) {
+  const open = await openActions(env);
+  const done7 = (await env.DB.prepare(`SELECT id, owner, title, result, updated_at FROM company_actions WHERE status = 'done' AND updated_at >= ? ORDER BY id DESC LIMIT 20`).bind(iso(7)).all()).results;
+  return { open, done_7d: done7 };
+}
+
+// ---------- tools ----------
+const S = (x, n) => scrub(x, n); // anything an agent writes can reach the public snapshot
+const TOOLS = {
+  submit_report: {
+    def: { name: 'submit_report', description: 'File your report for today (call once, at the end). It goes to the MD (and, for the MD, into the company record).',
+      input_schema: { type: 'object', required: ['rag', 'summary'], properties: {
+        rag: { type: 'string', enum: ['green', 'amber', 'red'], description: 'your area overall against its targets' },
+        summary: { type: 'string', description: '2-4 sentences, numbers first: where you are against target and why' },
+        did: { type: 'array', items: { type: 'string' }, description: 'what you changed today' },
+        next: { type: 'array', items: { type: 'string' }, description: 'what you will do next' },
+        needs: { type: 'array', items: { type: 'string' }, description: 'what you need from the MD or another team (decisions, budget, code changes)' } } } },
+    async run(env, a, ctx) {
+      const rep = { role: ctx.role, at: new Date().toISOString(), rag: ['green', 'amber', 'red'].includes(a.rag) ? a.rag : 'amber', summary: S(a.summary, 700),
+        did: (a.did || []).slice(0, 8).map(x => S(x, 240)), next: (a.next || []).slice(0, 8).map(x => S(x, 240)), needs: (a.needs || []).slice(0, 6).map(x => S(x, 240)) };
+      await kvSet(env, `report_${ctx.role}`, JSON.stringify(rep));
+      ctx.reported = true;
+      return 'Report filed.';
+    },
+  },
+  update_action: {
+    def: { name: 'update_action', description: 'Update one of your open actions: progress, done (with the result), or blocked (with what is blocking it).',
+      input_schema: { type: 'object', required: ['id', 'status', 'note'], properties: { id: { type: 'integer' }, status: { type: 'string', enum: ['in_progress', 'done', 'blocked'] }, note: { type: 'string' } } } },
+    async run(env, { id, status, note }, ctx) {
+      const row = await env.DB.prepare('SELECT owner, status FROM company_actions WHERE id = ?').bind(id).first();
+      if (!row) return 'No such action.';
+      if (ctx.role !== 'md' && row.owner !== ctx.role) return `Action ${id} belongs to ${row.owner}, not you.`;
+      await env.DB.prepare('UPDATE company_actions SET status = ?, result = ?, updated_at = ? WHERE id = ?').bind(status, S(note, 400), new Date().toISOString(), id).run();
+      return `Action ${id} is now ${status}.`;
+    },
+  },
+  request_rd: {
+    def: { name: 'request_rd', description: 'Ask R&D for a code change (copy, emails, pages, prompts, logic, dashboard). R&D works on Mondays and Thursdays; the MD sets priority. Be specific: what to change, why, and the number it should move.',
+      input_schema: { type: 'object', required: ['title', 'detail'], properties: { title: { type: 'string' }, detail: { type: 'string' }, due: { type: 'string', description: 'YYYY-MM-DD' } } } },
+    async run(env, a, ctx) { return addAction(env, { owner: 'rd', title: a.title, detail: a.detail, due: a.due, by: ctx.role }); },
+  },
+  request_browser: {
+    def: { name: 'request_browser', description: 'Ask for a job that needs a browser (Etsy listing copy, photos or options; reading Etsy Ads or Google Ads screens). Done when a session with Chrome runs. Never a purchase or a budget increase: those go to the MD for the investor pack.',
+      input_schema: { type: 'object', required: ['title', 'detail'], properties: { title: { type: 'string' }, detail: { type: 'string' } } } },
+    async run(env, a, ctx) {
+      if (/\b(buy|purchase|top.?up|increase (the )?budget|raise (the )?budget|pay)\b/i.test(`${a.title} ${a.detail}`)) return 'Rejected: spending goes to the MD for the investor pack, not to a browser job.';
+      return addAction(env, { owner: 'browser', title: a.title, detail: a.detail, by: ctx.role });
+    },
+  },
+  set_outreach_volume: {
+    def: { name: 'set_outreach_volume', description: `Set new estate agencies emailed per weekday (0-${OUTREACH_MAX_PER_DAY}), or pause/resume. The FD's budget plan caps it. Each new agency costs about $0.50 of Claude credit.`,
+      input_schema: { type: 'object', required: ['reason'], properties: { per_day: { type: 'integer' }, paused: { type: 'boolean' }, reason: { type: 'string' } } } },
+    async run(env, { per_day, paused, reason }, ctx) {
+      const plan = await getBudgetPlan(env);
+      const cap = Math.min(OUTREACH_MAX_PER_DAY, Number.isFinite(plan.outreach_max_per_day) ? plan.outreach_max_per_day : OUTREACH_MAX_PER_DAY);
+      let note = '';
+      if (Number.isFinite(per_day)) {
+        const v = Math.max(0, Math.min(cap, per_day));
+        if (v !== per_day) note = ` (capped at ${cap} by the FD's budget plan)`;
+        await kvSet(env, 'agent_outreach_per_day', String(v));
+      }
+      if (typeof paused === 'boolean') await kvSet(env, 'agent_outreach_paused', String(paused));
+      await logEvent(env, null, 'agent_outreach_set', { by: ctx.role, per_day, paused, reason: S(reason, 200) });
+      return `Outreach now paused=${await outreachPaused(env)}, per_day=${(await outreachPerDayOverride(env)) ?? 'default'}${note}.`;
+    },
+  },
+  add_ads_negatives: {
+    def: { name: 'add_ads_negatives', description: 'Add negative keywords to the Google Ads campaign (applied within the hour). For search terms with no intent to buy a house print or gift. A guard rejects anything that would block our own keywords. Max 10 per run.',
+      input_schema: { type: 'object', required: ['negatives', 'reason'], properties: { negatives: { type: 'array', items: { type: 'object', required: ['text', 'match'], properties: { text: { type: 'string' }, match: { type: 'string', enum: ['BROAD', 'PHRASE', 'EXACT'] } } } }, reason: { type: 'string' } } } },
+    async run(env, { negatives, reason }, ctx) {
+      const room = 10 - (ctx.negs || 0);
+      if (room <= 0) return 'Limit of 10 negatives per run reached.';
+      const list = (negatives || []).slice(0, room); ctx.negs = (ctx.negs || 0) + list.length;
+      const r = await queueNegatives(env, list, reason, ctx.role);
+      return `Queued: ${r.queued.join(', ') || 'none'}${r.rejected.length ? `. Rejected: ${r.rejected.join('; ')}` : ''}`;
+    },
+  },
+  google_ads_switch: {
+    def: { name: 'google_ads_switch', description: `Pause or re-enable the Google Ads campaign (it can never spend past its £${ADS_CAP_GBP} total, which is set inside Google). Pausing saves money; enabling only spends within the cap the investor approved.`,
+      input_schema: { type: 'object', required: ['on', 'reason'], properties: { on: { type: 'boolean' }, reason: { type: 'string' } } } },
+    async run(env, { on, reason }, ctx) {
+      await adsAdminCommand(env, on ? { enable: ['24485609945'] } : { pause: ['24485609945'] });
+      await logEvent(env, null, 'agent_ads_switch', { by: ctx.role, on, reason: S(reason, 200) });
+      return `Google Ads campaign will be ${on ? 'enabled' : 'paused'} within the hour.`;
+    },
+  },
+  restart_order: {
+    def: { name: 'restart_order', description: 'Restart a stuck or needs_attention order (re-runs research/render/check; reuses saved research).',
+      input_schema: { type: 'object', required: ['order_id', 'reason'], properties: { order_id: { type: 'string' }, reason: { type: 'string' } } } },
+    async run(env, { order_id, reason }) {
+      const o = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(order_id).first();
+      if (!o) return 'No such order.';
+      if (!['needs_attention', 'new', 'researching', 'revising'].includes(o.status)) return `Not restartable (status ${o.status}).`;
+      const tries = (await env.DB.prepare(`SELECT count(*) n FROM events WHERE order_id = ? AND kind = 'workflow_started'`).bind(order_id).first()).n;
+      if (tries >= 6) return 'Already restarted too many times; raise it with the MD instead.';
+      const id = await startOrderWorkflow(env, order_id, o.status === 'revising' ? 'revise' : 'new', o.revision || 0, Date.now() % 100000);
+      await logEvent(env, order_id, 'agent_restart', { reason: S(reason, 200) });
+      return `Restarted (${id}).`;
+    },
+  },
+  answer_customer: {
+    def: { name: 'answer_customer', description: 'Reply to a customer whose email was escalated (they already had a holding reply). Sent from hello@, signed Reece, House Almanac. Follow the published policy; never promise money back outside it (a refund the automatic rules do not cover needs the investor: email_investor kind owner_only).',
+      input_schema: { type: 'object', required: ['alert_id', 'text'], properties: { alert_id: { type: 'integer' }, text: { type: 'string', description: 'the full reply, plain text, ending "Best wishes,\nReece\nHouse Almanac"' } } } },
+    async run(env, { alert_id, text }, ctx) {
+      const a = await env.DB.prepare(`SELECT * FROM company_alerts WHERE id = ? AND kind = 'customer'`).bind(alert_id).first();
+      if (!a) return 'No such customer alert.';
+      if (a.status !== 'open') return `Already ${a.status}.`;
+      const body = String(text || '').trim();
+      if (body.length < 40) return 'Rejected: write the full reply.';
+      await sendMail(env, { to: a.from_email, orderId: a.order_id || undefined, subject: /^re:/i.test(a.subject) ? a.subject : `Re: ${a.subject}`, text: body.slice(0, 5000), fromName: 'Reece Egan-Sheath | House Almanac' });
+      await env.DB.prepare(`UPDATE company_alerts SET status = 'answered', handled_at = ?, handled_by = ?, reply = ? WHERE id = ?`).bind(new Date().toISOString(), ctx.role, body.slice(0, 5000), alert_id).run();
+      await logEvent(env, a.order_id || null, 'owner_reply_sent', { to: a.from_email, by: ctx.role });
+      return 'Reply sent.';
+    },
+  },
+  message_order_customer: {
+    def: { name: 'message_order_customer', description: 'Email the customer of a website or voucher order (for example to fix an address problem from an alert). Etsy buyers have no email: use request_browser to message them through Etsy. Plain text, signed Reece, House Almanac.',
+      input_schema: { type: 'object', required: ['order_id', 'subject', 'text'], properties: { order_id: { type: 'string' }, subject: { type: 'string' }, text: { type: 'string' } } } },
+    async run(env, { order_id, subject, text }, ctx) {
+      const o = await env.DB.prepare('SELECT id, email, source FROM orders WHERE id = ?').bind(order_id).first();
+      if (!o) return 'No such order.';
+      if (!o.email || o.source === 'etsy') return 'This buyer has no email (Etsy): use request_browser to message them in Etsy.';
+      if (String(text || '').trim().length < 40) return 'Rejected: write the full message.';
+      await sendMail(env, { to: o.email, orderId: o.id, subject: `${String(subject).slice(0, 120)} [${o.id}]`, text: String(text).slice(0, 5000), fromName: 'Reece Egan-Sheath | House Almanac' });
+      await logEvent(env, o.id, 'team_customer_email', { by: ctx.role });
+      return 'Sent.';
+    },
+  },
+  resolve_alert: {
+    def: { name: 'resolve_alert', description: 'Close a system alert (or a customer one that needs no reply) once it has been dealt with, saying what was done.',
+      input_schema: { type: 'object', required: ['alert_id', 'note'], properties: { alert_id: { type: 'integer' }, note: { type: 'string' } } } },
+    async run(env, { alert_id, note }, ctx) {
+      const r = await env.DB.prepare(`UPDATE company_alerts SET status = 'resolved', handled_at = ?, handled_by = ?, reply = ? WHERE id = ? AND status = 'open'`).bind(new Date().toISOString(), ctx.role, S(note, 400), alert_id).run();
+      return r.meta?.changes ? `Alert ${alert_id} resolved.` : 'No such open alert.';
+    },
+  },
+  set_budget_plan: {
+    def: { name: 'set_budget_plan', description: 'FD only: set the budget plan the team must work within. The total can never exceed the £2,000 investment; Claude usage must stay under the $200 monthly limit (every API call fails above it, including customer orders).',
+      input_schema: { type: 'object', required: ['outreach_max_per_day', 'claude_month_usd_max', 'note'], properties: {
+        outreach_max_per_day: { type: 'integer', description: `0-${OUTREACH_MAX_PER_DAY}: most new agencies a weekday the money allows` },
+        claude_month_usd_max: { type: 'number', description: 'planned Claude spend this month, at most 180' },
+        channels_gbp: { type: 'object', description: 'planned spend by channel for the rest of the month, e.g. {"google_ads": 79, "etsy_ads": 60, "samples": 65}', additionalProperties: { type: 'number' } },
+        note: { type: 'string' } } } },
+    async run(env, a, ctx) {
+      if (ctx.role !== 'fd') return 'Only the FD sets the budget plan.';
+      const plan = { at: new Date().toISOString(), outreach_max_per_day: Math.max(0, Math.min(OUTREACH_MAX_PER_DAY, Number(a.outreach_max_per_day) || 0)),
+        claude_month_usd_max: Math.min(180, Number(a.claude_month_usd_max) || 0), channels_gbp: a.channels_gbp || {}, note: S(a.note, 500) };
+      await kvSet(env, 'budget_plan', JSON.stringify(plan));
+      const cur = await outreachPerDayOverride(env);
+      if (cur != null && cur > plan.outreach_max_per_day) await kvSet(env, 'agent_outreach_per_day', String(plan.outreach_max_per_day));
+      return `Budget plan set: up to ${plan.outreach_max_per_day} new agencies a weekday, Claude up to $${plan.claude_month_usd_max} this month.`;
+    },
+  },
+  set_targets: {
+    def: { name: 'set_targets', description: 'MD only: set the targets each role is judged on (replaces the current set). Metrics are scorecard paths, e.g. "sales.first_emails_7d", "marketing.google_ads.sales_total", "finance.paid_orders_30d". Each target has an owner role.',
+      input_schema: { type: 'object', required: ['targets', 'note'], properties: { note: { type: 'string' }, targets: { type: 'array', maxItems: 24, items: { type: 'object', required: ['owner', 'metric', 'op', 'value', 'why'],
+        properties: { owner: { type: 'string', enum: ROLES }, metric: { type: 'string' }, op: { type: 'string', enum: ['>=', '<='] }, value: { type: 'number' }, why: { type: 'string' } } } } } } },
+    async run(env, { targets, note }, ctx) {
+      if (ctx.role !== 'md') return 'Only the MD sets targets.';
+      const card = ctx.card || await scorecard(env);
+      const bad = (targets || []).filter(t => pick(card, t.metric) === undefined).map(t => t.metric);
+      if (bad.length) return `Unknown metrics (not in the scorecard): ${bad.join(', ')}. Use paths that exist.`;
+      await kvSet(env, 'company_targets', JSON.stringify({ set_at: new Date().toISOString(), set_by: 'md', note: S(note, 500),
+        targets: targets.map(t => ({ owner: t.owner, metric: t.metric, op: t.op, value: Number(t.value), why: S(t.why, 200) })) }));
+      await logEvent(env, null, 'company_targets_set', { n: targets.length, note: S(note, 300) });
+      return `Targets set (${targets.length}).`;
+    },
+  },
+  assign_action: {
+    def: { name: 'assign_action', description: 'MD only: give a role a specific action with a due date. Owners: sales, marketing, website, ops, fd, rd (code changes), browser (jobs needing Chrome).',
+      input_schema: { type: 'object', required: ['owner', 'title', 'detail', 'due'], properties: { owner: { type: 'string', enum: [...ROLES_DEPT, 'fd', 'rd', 'browser'] }, title: { type: 'string' }, detail: { type: 'string' }, due: { type: 'string', description: 'YYYY-MM-DD' } } } },
+    async run(env, a, ctx) {
+      if (ctx.role !== 'md') return 'Only the MD assigns actions; use request_rd or request_browser, or put it in your report.';
+      return addAction(env, { owner: a.owner, title: a.title, detail: a.detail, due: a.due, by: 'md' });
+    },
+  },
+  close_action: {
+    def: { name: 'close_action', description: 'MD only: close an action as done or dropped, with the outcome.',
+      input_schema: { type: 'object', required: ['id', 'status', 'result'], properties: { id: { type: 'integer' }, status: { type: 'string', enum: ['done', 'dropped'] }, result: { type: 'string' } } } },
+    async run(env, { id, status, result }, ctx) {
+      if (ctx.role !== 'md') return 'Only the MD closes actions.';
+      const r = await env.DB.prepare('UPDATE company_actions SET status = ?, result = ?, updated_at = ? WHERE id = ?').bind(status, S(result, 400), new Date().toISOString(), id).run();
+      return r.meta?.changes === 0 ? 'No such action.' : `Action ${id} ${status}.`;
+    },
+  },
+  email_investor: {
+    def: { name: 'email_investor', description: 'MD only. Email Reece, the investor. Allowed for: the monthly investor pack (first working day of the month); a funding request if the company needs more than the £2,000; and owner_only, for something only he can physically do (sign in, an account setting, a charge on his card, or a customer refund the automatic rules do not cover), at most once a week and only when it blocks sales or a customer. Never day-to-day updates.',
+      input_schema: { type: 'object', required: ['kind', 'subject', 'text'], properties: { kind: { type: 'string', enum: ['monthly_pack', 'funding_request', 'owner_only'] }, subject: { type: 'string' }, text: { type: 'string' } } } },
+    async run(env, { kind, subject, text }, ctx) {
+      if (ctx.role !== 'md') return 'Only the MD contacts the investor.';
+      if (kind === 'monthly_pack') {
+        if (!ctx.packDue) return 'Not allowed: the monthly pack goes on the first working day of the month only.';
+        if (await kvGet(env, `investor_pack_${month()}`)) return 'This month\'s pack was already sent.';
+      } else if (kind === 'owner_only') {
+        const last = await kvGet(env, 'investor_owner_only_at');
+        if (last && Date.parse(last) > Date.now() - 7 * 86400e3) return 'Not allowed: an owner_only email already went in the last 7 days; put it in the monthly pack.';
+        if (!/sign ?in|log ?in|account|card|refund|password|verify|approve|setting/i.test(`${subject} ${text}`)) return 'Not allowed: owner_only is only for something Reece must physically do (sign in, an account setting, his card, a refund outside the rules).';
+        await kvSet(env, 'investor_owner_only_at', new Date().toISOString());
+      } else {
+        const fd = JSON.parse(await kvGet(env, 'report_fd') || '{}');
+        if (!/2,?000|funding|more money|beyond the budget/i.test(JSON.stringify(fd))) return 'Not allowed: a funding request needs the FD to show the company needs more than the £2,000.';
+        if (await kvGet(env, `investor_funding_${month()}`)) return 'A funding request already went this month.';
+      }
+      // The 'House Almanac investor:' prefix is what the inbox forwards to Reece's Gmail; nothing else reaches him.
+      await sendMail(env, { to: BRAND.from, bcc: false, subject: `House Almanac investor: ${String(subject).replace(/^House Almanac investor:\s*/i, '')}`.slice(0, 160), text: String(text).slice(0, 12000) });
+      if (kind !== 'owner_only') await kvSet(env, kind === 'monthly_pack' ? `investor_pack_${month()}` : `investor_funding_${month()}`, new Date().toISOString());
+      await kvSet(env, 'investor_last', JSON.stringify({ at: new Date().toISOString(), kind, subject: String(subject).slice(0, 140), text: String(text).slice(0, 12000) }));
+      await logEvent(env, null, 'investor_email', { kind, subject: S(subject, 140) });
+      return 'Sent to the investor.';
+    },
+  },
+};
+
+async function addAction(env, { owner, title, detail, due, by }) {
+  const t = S(title, 160);
+  const dup = await env.DB.prepare(`SELECT id FROM company_actions WHERE owner = ? AND title = ? AND status IN ('open', 'in_progress', 'blocked')`).bind(owner, t).first();
+  if (dup) return `Already open as action ${dup.id}.`;
+  const at = new Date().toISOString();
+  const r = await env.DB.prepare(`INSERT INTO company_actions (created_at, owner, title, detail, due, status, updated_at, created_by) VALUES (?,?,?,?,?, 'open', ?, ?)`)
+    .bind(at, owner, t, S(detail, 1200), /^\d{4}-\d{2}-\d{2}$/.test(due || '') ? due : null, at, by).run();
+  return `Action ${r.meta?.last_row_id ?? ''} created for ${owner}.`;
+}
+
+// Tool loop with automatic tool choice (forced tool calls are rejected by the model: 7 Dec). If the agent never files a report,
+// its final text is kept as the report, so a run always leaves a record.
+async function runRole(env, role, { system, prompt, tools, model, maxTurns = 8, ctxExtra = {} }) {
+  const ctx = { role, ...ctxExtra };
+  const messages = [{ role: 'user', content: prompt }];
+  const toolDefs = tools.map(t => TOOLS[t].def);
+  const log = [];
+  let final = '';
+  for (let turn = 0; turn < maxTurns; turn++) {
+    const { text, data } = await claude(env, { model, maxTokens: 4000, system, messages, tools: toolDefs });
+    messages.push({ role: 'assistant', content: data.content });
+    const calls = (data.content || []).filter(c => c.type === 'tool_use');
+    if (!calls.length) { final = text; break; }
+    const results = [];
+    for (const c of calls) {
+      let out;
+      try { out = TOOLS[c.name] && tools.includes(c.name) ? await TOOLS[c.name].run(env, c.input || {}, ctx) : 'Unknown tool.'; } catch (e) { out = 'Error: ' + e.message; }
+      log.push({ tool: c.name, out: String(out).slice(0, 160) });
+      results.push({ type: 'tool_result', tool_use_id: c.id, content: String(out) });
+    }
+    messages.push({ role: 'user', content: results });
+    if (ctx.reported) { final = text || 'Report filed.'; break; }
+  }
+  if (!ctx.reported) {
+    await kvSet(env, `report_${role}`, JSON.stringify({ role, at: new Date().toISOString(), rag: 'amber', summary: S(final || '(no report filed)', 700), did: log.map(l => S(`${l.tool}: ${l.out}`, 200)).slice(0, 8), next: [], needs: [] }));
+  }
+  return { final: final || 'Report filed.', log };
+}
+
+const RULES = `You work for House Almanac, a small UK company selling personalised house-history map prints (website, Etsy, and a completion-gift offer for estate agents). Reece Egan-Sheath is the investor: he put in £2,000 all-in and expects to hear only through the MD's monthly investor pack, or if the company needs more than £2,000. Everything else is decided inside the team: the MD sets direction and targets and holds every role to them; the FD controls the money.
+Standing rules: cold outreach goes to estate agents only (no press, bloggers, law firms or other partners). England and Wales addresses only. No Meta ads. Never mention AI to customers. Never spend money or move it yourself, never promise discounts beyond published prices, never invent facts or results. Be brief and numbers-first.
+Business facts:
+${KB}`;
+
+const lastReports = async (env, roles) => Object.fromEntries(await Promise.all(roles.map(async r => [r, JSON.parse(await kvGet(env, `report_${r}`) || 'null')])));
+const ownTargets = (graded, role) => graded.filter(t => t.owner === role);
+
+// R&D (the Monday/Thursday code sessions) and browser jobs can't write to the database: they note "action #N" in a Log line of
+// business/improvements.md, and this closes those actions before the MD runs.
+const IMPROVE_LOG = 'https://raw.githubusercontent.com/reeceegan02-stack/housealmanac/main/business/improvements.md';
+export async function syncDoneFromLog(env) {
+  try {
+    const r = await fetch(IMPROVE_LOG + '?t=' + Date.now(), { headers: { 'user-agent': 'housealmanac-ops' } });
+    if (!r.ok) return 0;
+    const log = (await r.text()).split('## Log')[1] || '';
+    let n = 0;
+    for (const line of log.split('\n').filter(l => /^- \d{4}-\d{2}-\d{2}/.test(l))) {
+      for (const m of line.matchAll(/action #(\d+)/gi)) {
+        const res = await env.DB.prepare(`UPDATE company_actions SET status = 'done', result = ?, updated_at = ? WHERE id = ? AND owner IN ('rd', 'browser') AND status != 'done'`)
+          .bind(S(line.replace(/^- /, ''), 400), new Date().toISOString(), Number(m[1])).run();
+        n += res.meta?.changes || 0;
+      }
+    }
+    return n;
+  } catch { return 0; }
+}
+
+export async function runCompanyRole(env, role) {
+  if (role === 'md') await syncDoneFromLog(env);
+  const card = await scorecard(env);
+  const targets = await getTargets(env);
+  const graded = grade(card, targets.targets);
+  const plan = await getBudgetPlan(env);
+  const mine = await openActions(env, role === 'md' ? null : role);
+  const head = `Today is ${new Date().toISOString().slice(0, 10)} (UTC).`;
+  const common = `Your targets (set by the MD; actual vs target, rag): ${JSON.stringify(ownTargets(graded, role))}
+Your open actions (from the MD or requested by you): ${JSON.stringify(mine).slice(0, 5000)}
+Your last report: ${JSON.stringify((await lastReports(env, [role]))[role])}
+FD's budget plan: ${JSON.stringify(plan)}`;
+  const finish = `Then work your open actions (update_action for each one you progressed, finished or are blocked on), and finish with submit_report: rag against your targets, what you changed, what's next, and exactly what you need from the MD.`;
+
+  if (role === 'sales') {
+    return runRole(env, role, { model: MODELS.fast, tools: ['set_outreach_volume', 'update_action', 'request_rd', 'submit_report'],
+      system: `You are the ${TITLES.sales}. ${RULES}`,
+      prompt: `${head}
+Your numbers: ${JSON.stringify(card.sales)}
+${common}
+Your job: get estate agencies replying and paying. Check emails went out every weekday (weekdays_without_outreach_7d must be 0; if not, say why and what fixes it). Read the email test (versions A/B/C; don't call a winner before 100 first emails per version unless one is clearly harmful). Adjust daily volume within the FD's cap if replies or bounces justify it. If an email, follow-up or offer should change, ask R&D with the exact change and the number it should move.
+${finish}` });
+  }
+  if (role === 'marketing') {
+    const ads = await adsDetailForAgent(env, scrub).catch(() => null);
+    return runRole(env, role, { model: MODELS.fast, tools: ['add_ads_negatives', 'google_ads_switch', 'update_action', 'request_rd', 'request_browser', 'submit_report'],
+      system: `You are the ${TITLES.marketing}. ${RULES}`,
+      prompt: `${head}
+Your numbers: ${JSON.stringify(card.marketing)}
+Google Ads search terms and campaign detail (private): ${ads ? JSON.stringify(ads).slice(0, 8000) : 'no report yet'}
+${common}
+Your job: sales from Google Ads and Etsy at a sensible cost. Block search terms with no buying intent (free records, valuations, planning, census, jobs, other products). Agreed stop rule: if Google Ads reaches its £${ADS_CAP_GBP} cap with no sale, it stays off in January; you may pause it sooner if the data says it won't sell. Ask R&D for ad text, landing page or listing copy changes, and request browser jobs for Etsy listing changes or to read Etsy Ads results. Budget increases go to the MD (they need the investor's card).
+${finish}` });
+  }
+  if (role === 'website') {
+    return runRole(env, role, { model: MODELS.fast, tools: ['update_action', 'request_rd', 'submit_report'],
+      system: `You are the ${TITLES.website}. ${RULES}`,
+      prompt: `${head}
+Your numbers: ${JSON.stringify(card.website)}
+${common}
+Your job: turn visitors into buyers on housealmanac.co.uk (home, /order, /gift, /agents, /our-story). Look at page views, checkouts started, checkout errors and paid web orders. Find where people drop and ask R&D for specific, testable changes (with the number each should move). Christmas posting has closed (9 Dec): the site points to digital files and gift vouchers until 25 Dec.
+${finish}` });
+  }
+  if (role === 'ops') {
+    const status = await buildStatus(env);
+    const alerts = await openAlerts(env, 'system');
+    return runRole(env, role, { model: MODELS.fast, tools: ['restart_order', 'message_order_customer', 'resolve_alert', 'update_action', 'request_rd', 'request_browser', 'submit_report'],
+      system: `You are the ${TITLES.ops}. ${RULES}`,
+      prompt: `${head}
+Your numbers: ${JSON.stringify(card.ops)}
+Orders and systems (scrubbed): ${JSON.stringify({ orders: status.orders, systems: status.systems, problems_7d: status.problems_7d, agents: status.agents }).slice(0, 9000)}
+Open system alerts (these used to be ACTION NEEDED emails to Reece; private): ${JSON.stringify(alerts).slice(0, 9000)}
+${common}
+Your job: every order made, checked, printed and delivered without help; customers answered; Reece never pulled in. Restart orders stuck over 3 hours when a retry could help. Any error that repeats (agent errors, proof checks, inbox failures) needs a fix: ask R&D with the error text. System alerts now come to you, not Reece: deal with each (restart, a browser job, an R&D fix) and resolve it with a note; anything only Reece can physically do goes to the MD in your report. Customer escalations are answered by the MD.
+${finish}` });
+  }
+  if (role === 'fd') {
+    return runRole(env, role, { model: MODELS.research, tools: ['set_budget_plan', 'update_action', 'submit_report'],
+      system: `You are the ${TITLES.fd}. ${RULES}`,
+      prompt: `${head}
+Finance numbers: ${JSON.stringify(card.finance)}
+Cost drivers: agency outreach about $0.50 of Claude credit per new agency; orders about $0.30 each; the team's daily checks about $0.60 a day. Google Ads is capped at £${ADS_CAP_GBP} in total to 23 Dec; Etsy Ads is US$10/day to 31 Dec (about £8/day at most). Free unframed agency samples £21.66 each (6 left). Claude credit tops itself up by $60 when low (auto-reload), so the limit that matters is the $200 Claude monthly spend limit: above it every call fails, including customer orders, until the 1st.
+Sales so far: ${JSON.stringify({ paid_orders: card.finance.paid_orders, revenue_gbp: card.finance.revenue_gbp, agencies_engaged: card.sales.agencies_engaged_total, paying_agencies: card.sales.paying_agencies })}
+${common}
+Your job: keep the company inside the £2,000 and the Claude limit while giving the team the most it can usefully spend. Set the budget plan (set_budget_plan) every day: the most new agencies a weekday the Claude money allows for the rest of the month (keep at least $30 of the $200 for orders and the inbox), and planned spend by channel. Forecast when the £2,000 runs out at this burn. If the company will need more than the £2,000, say so plainly in your report with the amount and date; the MD decides whether to ask the investor. Flag spend that isn't earning its keep.
+${finish}` });
+  }
+  if (role === 'md') {
+    const reports = await lastReports(env, [...ROLES_DEPT, 'fd']);
+    const actions = await actionsSummary(env);
+    const imp = JSON.parse(await kvGet(env, 'improve_report') || 'null');
+    const d = new Date();
+    const packDue = isFirstWorkingDay(d) && !(await kvGet(env, `investor_pack_${month(d)}`));
+    const monday = d.getUTCDay() === 1;
+    const lastPack = JSON.parse(await kvGet(env, 'investor_last') || 'null');
+    const customers = await openAlerts(env, 'customer');
+    const sysAlerts = (await openAlerts(env, 'system')).filter(a => Date.parse(a.at) < Date.now() - 86400e3).map(a => ({ id: a.id, at: a.at, subject: a.subject }));
+    return runRole(env, role, { model: MODELS.research, maxTurns: 14, ctxExtra: { card, packDue },
+      tools: ['set_targets', 'assign_action', 'close_action', 'set_outreach_volume', 'google_ads_switch', 'request_rd', 'request_browser', 'answer_customer', 'message_order_customer', 'resolve_alert', 'email_investor', 'submit_report'],
+      system: `You are the ${TITLES.md}. ${RULES}
+You run the company day to day: set targets, hold each head to them, decide direction, and change course when something isn't working (more volume, less volume, a different offer, stop a channel, test something new). Be decisive and specific; every action has an owner and a due date.`,
+      prompt: `${head}${monday ? ' It is Monday: review the week and reset targets for the week ahead.' : ''}${packDue ? ' It is the first working day of the month: write and send the monthly investor pack.' : ''}
+Scorecard (all numbers): ${JSON.stringify(card).slice(0, 9000)}
+Targets graded: ${JSON.stringify(graded)}  (set ${targets.set_at || 'never: these are starting targets, replace them with your own'})
+Reports from your heads today: ${JSON.stringify(reports).slice(0, 9000)}
+Open actions (overdue ones flagged): ${JSON.stringify(actions.open).slice(0, 6000)}
+Done in the last 7 days: ${JSON.stringify(actions.done_7d).slice(0, 2500)}
+R&D review (last evening): ${imp ? JSON.stringify({ at: imp.at, summary: imp.summary, findings: imp.findings }).slice(0, 4000) : 'none'}
+FD budget plan: ${JSON.stringify(plan)}
+Last investor contact: ${lastPack ? `${lastPack.at} (${lastPack.kind}): ${lastPack.subject}` : 'none yet'}
+Customers waiting for an answer (escalated; private, they had a holding reply promising an answer within one working day): ${JSON.stringify(customers).slice(0, 9000)}
+System alerts open over a day (Operations owns them): ${JSON.stringify(sysAlerts).slice(0, 2000)}
+
+Do this:
+1. Targets: ${targets.set_at ? 'keep them unless the evidence says they are wrong; on Mondays reset them for the week.' : 'set your own targets now (set_targets): 8-16 targets covering every role, using scorecard paths.'}
+2. For every red or amber target and every overdue action: decide what happens (assign_action with owner and due date, change volume, pause or enable ads, ask R&D). Close actions that are done or no longer worth doing.
+3. Direction: the company has ${card.finance.paid_orders} paid order(s) and £${card.finance.revenue_gbp} revenue after £${card.finance.spent_gbp} spent. Say plainly what is and isn't working and what you are changing.
+4. R&D works on Mondays and Thursdays: keep at most 5 rd actions open, the most valuable first (due dates set the order).
+5. Answer every waiting customer today (answer_customer) within the published policy and the KB; refunds the automatic rules don't cover need Reece (email_investor owner_only, with the amount and why). Chase Operations on alerts older than a day.
+6. Spending that needs the investor's card (a budget increase, credit beyond auto-reload, a new listing fee) cannot be done by anyone in the team: list it in the next monthly pack with the amount.
+${packDue ? `7. Monthly investor pack (email_investor, kind monthly_pack): plain text, numbers first, under 600 words: revenue and orders; spend in the month and total against the £2,000; each channel against its targets (sales email, Google Ads, Etsy, website); what the team changed and why; targets and plan for next month; risks; spend that needs the investor's card (item and amount), or "none"; funding needed beyond £2,000, or "none". Sign it "Managing Director, House Almanac".` : '7. Do not email the investor except as the email_investor rules allow (the pack goes on the first working day of the month).'}
+Finish with submit_report: the company rag, the 2-4 decisions you made today, and what you expect to move by tomorrow.` });
+  }
+  throw new Error(`Unknown company role ${role}`);
+}
+
+export function isFirstWorkingDay(d = new Date()) {
+  // First weekday of the month that isn't 1 January.
+  const y = d.getUTCFullYear(), m = d.getUTCMonth();
+  for (let day = 1; day <= 7; day++) {
+    const x = new Date(Date.UTC(y, m, day));
+    const wd = x.getUTCDay();
+    if (wd === 0 || wd === 6 || (m === 0 && day === 1)) continue;
+    return d.getUTCDate() === day;
+  }
+  return false;
+}
+
+// For status.json (public, scrubbed) and the dashboard (private).
+export async function companySnapshot(env, { full = false } = {}) {
+  const card = await scorecard(env);
+  const targets = await getTargets(env);
+  const reports = await lastReports(env, [...ROLES, 'rd']);
+  const actions = await actionsSummary(env);
+  const strip = (a) => ({ id: a.id, owner: a.owner, title: a.title, due: a.due, status: a.status, overdue: a.overdue, ...(full ? { detail: a.detail, result: a.result } : { detail: a.owner === 'rd' || a.owner === 'browser' ? a.detail : undefined }) });
+  return {
+    targets_set_at: targets.set_at, targets_set_by: targets.set_by, scorecard: grade(card, targets.targets),
+    reports: Object.fromEntries(Object.entries(reports).filter(([, v]) => v).map(([k, v]) => [k, { at: v.at, rag: v.rag, summary: v.summary, did: v.did, next: v.next, needs: v.needs }])),
+    actions_open: actions.open.map(strip), actions_done_7d: actions.done_7d.map(a => ({ id: a.id, owner: a.owner, title: a.title, result: a.result })),
+    budget_plan: await getBudgetPlan(env), investor_last: (JSON.parse(await kvGet(env, 'investor_last') || 'null') || {}).at || null,
+    alerts_open: (await env.DB.prepare(`SELECT kind, count(*) n FROM company_alerts WHERE status = 'open' GROUP BY kind`).all()).results,
+    ...(full ? { numbers: card } : {}),
+  };
+}
+
+// ---------- daily schedule (called by the 30-minute cron) ----------
+// Slots (UTC): heads 06:00, FD 06:30, MD 07:00. A role that hasn't reported today by its slot is started (again) at most every
+// 2 hours, so a failed run or a deploy mid-morning still gets the day's loop done. The MD waits for the others' reports.
+const SLOT = { sales: 6, marketing: 6, website: 6, ops: 6, fd: 6.5, md: 7 };
+export async function companyCron(env, d, startAgent) {
+  const today = d.toISOString().slice(0, 10);
+  const hour = d.getUTCHours() + d.getUTCMinutes() / 60;
+  const reports = await lastReports(env, ROLES);
+  const doneToday = (r) => reports[r]?.at?.slice(0, 10) === today;
+  const jobs = [];
+  for (const role of ROLES) {
+    if (doneToday(role) || hour < SLOT[role]) continue;
+    const triedAt = await kvGet(env, `company_try_${role}`);
+    if (triedAt && triedAt.slice(0, 10) === today && Date.parse(triedAt) > d.getTime() - 2 * 3600e3) continue;
+    if (role === 'md') {
+      const others = [...ROLES_DEPT, 'fd'];
+      const ready = others.every(doneToday) || (hour >= 9 && await Promise.all(others.map(r => kvGet(env, `company_try_${r}`)))
+        .then(ts => ts.every(t => t && t.slice(0, 10) === today && Date.parse(t) < d.getTime() - 30 * 60e3)));
+      if (!ready) continue;
+    }
+    if (role === 'fd' && !ROLES_DEPT.every(doneToday) && hour < SLOT.fd + 1) continue; // give the heads a head start
+    await kvSet(env, `company_try_${role}`, d.toISOString());
+    jobs.push(startAgent(env, role, triedAt && triedAt.slice(0, 10) === today ? `${today}-r${d.getUTCHours()}` : today));
+  }
+  return Promise.all(jobs);
+}

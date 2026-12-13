@@ -5,7 +5,8 @@ The improvement loop, set up on 5 Dec 2026 (Reece: "it should just be always loo
    evidence (inbox decisions, escalations, print checks, agency replies, the email test, Google Ads, website and Etsy views, orders)
    and this file. It writes a ranked list of fixes and experiments to `status.json` → `improvement` (the "Ops status" issue).
 2. **Monday 09:00 UTC**: Reece's weekly update says what changed last week, the email test so far, and what's being fixed.
-3. **Mondays and Thursdays, about 11:15 UK time**: a scheduled Claude Code session takes the top items, ships them, and records them below.
+3. **Mondays and Thursdays, about 11:15 UK time**: a scheduled Claude Code session takes the MD's R&D actions first (status.json
+   company.actions_open, owner rd), then the reviewer's items, ships them, and records them below with "action #N" so the MD sees them done.
 
 Rules: one line per change, with the evidence and the number to watch. No personal data (the repo is public): no names,
 emails, addresses or agency names. Order IDs are fine.
@@ -35,6 +36,9 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-13 · Company team set up (Reece: investor only; MD and FD run the company): daily heads (sales, marketing, website, ops), FD
+  and MD with targets, actions and reports (ops/src/company.js); alerts and customer escalations go to the team, not Reece; Monday
+  email replaced by a monthly investor pack. R&D: ship the MD's rd actions first and write "action #N" in the Log line when done.
 - 2026-12-10 (code session) · No reviewer report (status.json `improvement` is null: the Claude credit reserve pauses the review,
   as it does new agency emails; follow-ups still go out). Worked from the status snapshot instead. Shipped one fix:
   - The 7 Dec forced tool call broke the proof check: from 11:22 that day every check failed with a 400 from the API about

@@ -15,5 +15,5 @@ export async function creditReserveHit(env) {
 }
 export async function outreachPerDayOverride(env) {
   const v = await kvGet(env, 'agent_outreach_per_day');
-  return v ? Math.max(0, Math.min(40, Number(v))) : null;
+  return v ? Math.max(0, Math.min(60, Number(v))) : null; // 60 = company.js OUTREACH_MAX_PER_DAY (13 Dec); the FD's budget plan sets the working cap
 }

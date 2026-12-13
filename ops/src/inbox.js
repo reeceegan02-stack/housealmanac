@@ -32,7 +32,11 @@ export async function handleInbound(message, env, ctx) {
     // Our own mail. Addressed to hello@ = meant for Reece (weekly update, ACTION NEEDED, decisions): forward it.
     // Anything else is the BCC copy of an email to a customer or agent: just log it.
     const toUs = (mail.to || []).some(a => String(a.address || '').toLowerCase() === BRAND.from);
-    if (toUs) await forward();
+    // Since 13 Dec 2026 Reece is an investor: only the MD's investor emails reach him. Every other alert (ACTION NEEDED,
+    // decisions) goes to the team's queue, where the Head of Operations and the MD deal with it (company.js).
+    if (toUs && /^House Almanac investor:/i.test(subject)) await forward();
+    else if (toUs) await env.DB.prepare(`INSERT INTO company_alerts (at, kind, from_email, subject, body, status) VALUES (?, 'system', ?, ?, ?, 'open')`)
+      .bind(now(), from, subject.slice(0, 300), String(mail.text || htmlToText(mail.html || '')).slice(0, 6000)).run();
     await logEvent(env, null, 'inbox_own', { subject, forwarded });
     return;
   }
@@ -478,11 +482,9 @@ async function escalate(env, m, order, suggestion) {
     to: m.from, orderId: order?.id, subject: m.subject.startsWith('Re:') ? m.subject : `Re: ${m.subject}`,
     text: `Hi${name ? ' ' + name : ''},\n\nThank you for your email. I want to give you a proper answer on this, so I'll come back to you within one working day.\n\nBest wishes,\nReece\nHouse Almanac`,
   });
-  await sendMail(env, {
-    to: BRAND.from, bcc: false, orderId: order?.id,
-    subject: `ACTION NEEDED: reply to ${m.from}${order ? ` (order ${order.id})` : ''}: ${m.subject}`.slice(0, 180),
-    text: `This email needs a decision, so they've had a holding reply ("I'll come back to you within one working day").\n\nFrom: ${m.from}\nSubject: ${m.subject}\n\n---\n${String(m.body).slice(0, 3000)}\n---\n\nSuggested answer:\n${suggestion || '(none)'}\n\nTo answer: just reply to this email with what you'd like to say. Your reply is sent to them from hello@ (with your sign-off added if you leave it off).`,
-  });
+  // Since 13 Dec 2026 the MD answers these (company.js answer_customer), not Reece.
+  await env.DB.prepare(`INSERT INTO company_alerts (at, kind, from_email, subject, body, order_id, suggestion, status) VALUES (?, 'customer', ?, ?, ?, ?, ?, 'open')`)
+    .bind(now(), m.from, String(m.subject).slice(0, 300), String(m.body).slice(0, 6000), order?.id || null, String(suggestion || '').slice(0, 3000)).run();
   await logEvent(env, order?.id || null, 'escalated', { from: m.from, subject: m.subject });
 }
 

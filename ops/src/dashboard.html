@@ -78,6 +78,16 @@ details summary{cursor:pointer;color:var(--muted)}
     <div class="tile"><div class="lab">Google Ads spend</div><div class="big" id="k-ads">—</div><div class="note"><span id="k-clicks">—</span> clicks, <span id="k-adsales">—</span> sales tracked, £280 cap</div></div>
   </section>
 
+  <section class="card">
+    <h2>The team</h2>
+    <p class="sub" id="team-sub">Every morning each head checks their numbers against the MD's targets, acts, and reports; the FD sets the budget; the MD decides what changes.</p>
+    <div class="scroll" style="max-height:340px"><table class="wide"><thead><tr><th>Owner</th><th>Target</th><th class="num">Goal</th><th class="num">Now</th><th>Status</th></tr></thead><tbody id="team-targets"></tbody></table></div>
+    <h2 style="margin-top:16px">Today's reports</h2>
+    <div class="scroll" style="max-height:420px"><table class="wide"><thead><tr><th>Role</th><th>Status</th><th>Report</th></tr></thead><tbody id="team-reports"></tbody></table></div>
+    <h2 style="margin-top:16px">Open actions</h2>
+    <div class="scroll" style="max-height:320px"><table class="wide"><thead><tr><th>#</th><th>Owner</th><th>Action</th><th>Due</th><th>Status</th></tr></thead><tbody id="team-actions"></tbody></table></div>
+  </section>
+
   <section class="grid2">
     <div class="card">
       <h2>Emails sent each day</h2>
@@ -297,6 +307,13 @@ details summary{cursor:pointer;color:var(--muted)}
     hbars($('pages'), D.top_pages, function (r) { return r.path === '/' ? 'Home' : r.path; }, function (r) { return +r.views; }, int);
     hbars($('bysupplier'), D.spend_by_supplier, function (r) { return r.supplier; }, function (r) { return +r.spent; }, gbp);
 
+    var T = D.team || {}, ROLE = { md: 'Managing director', fd: 'Finance director', sales: 'Sales (agencies)', marketing: 'Ads and Etsy', website: 'Website', ops: 'Operations', rd: 'R&D', browser: 'Browser jobs' };
+    var RAG = { green: 'good', red: 'bad' };
+    set('team-sub', (T.targets_set_by === 'md' ? 'Targets set by the MD on ' + day(T.targets_set_at) : 'Starting targets (the MD sets its own on its first run)') + '. Budget left: ' + gbp(T.numbers && T.numbers.finance ? T.numbers.finance.left_gbp : null) + ' of £2,000.');
+    rows($('team-targets'), T.scorecard || [], [['owner', function (v) { return ROLE[v] || v; }], ['why', function (v, r) { return v || r.metric; }, 'brk'], ['value', function (v, r) { return (r.op === '<=' ? '≤ ' : '≥ ') + v; }, 'num'], ['actual', function (v) { return v == null ? '—' : String(v); }, 'num'], ['rag', function (v) { return pill(v, RAG[v] || ''); }]], 5, 'No targets yet.');
+    var reps = Object.keys(T.reports || {}).map(function (k) { var r = T.reports[k]; return { role: k, rag: r.rag, text: [r.summary].concat((r.did || []).map(function (x) { return 'Did: ' + x; })).concat((r.needs || []).map(function (x) { return 'Needs: ' + x; })).join('\n'), at: r.at }; });
+    rows($('team-reports'), reps, [['role', function (v, r) { return (ROLE[v] || v) + ' · ' + day(r.at); }], ['rag', function (v) { return pill(v, RAG[v] || ''); }], ['text', function (v) { var e = el('div', 'brk'); e.style.whiteSpace = 'pre-line'; e.textContent = v; return e; }]], 3, 'The first reports arrive with the next morning run.');
+    rows($('team-actions'), T.actions_open || [], [['id'], ['owner', function (v) { return ROLE[v] || v; }], ['title', null, 'brk'], ['due', function (v, r) { return v ? day(v) + (r.overdue ? ' (overdue)' : '') : '—'; }], ['status', function (v, r) { return pill(v.replace('_', ' '), r.overdue || v === 'blocked' ? 'bad' : ''); }]], 5, 'No open actions.');
     var ET = D.email_test;
     if (ET) set('test-sub', 'Each new agency gets one of three versions of the first email (test started ' + day(ET.started) + '). A positive reply means they said yes to a print, asked a question, or a sample is on its way. Expect a few weeks before a winner is clear.');
     rows($('emailtest'), ET ? ET.variants : [], [['variant'], ['about', null, 'brk'], ['emailed', int, 'num'], ['positive', int, 'num'], ['positive_per_100', function (v) { return v == null ? '—' : String(v); }, 'num'], ['no_thanks', int, 'num']], 6, 'The test starts with Monday\'s emails.');

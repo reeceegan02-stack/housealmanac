@@ -6,6 +6,7 @@ import { DASH_HTML } from './dashboard-html.js';
 import { kvGet, fileUrl, logEvent } from './util.js';
 import { FORMATS, EDITIONS } from './products.js';
 import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
+import { companySnapshot } from './company.js';
 
 export async function dashKey(env) {
   if (!env.ADMIN_KEY) return null;
@@ -98,6 +99,7 @@ export async function dashboardData(req, env) {
     ledger_synced_at: await kvGet(env, 'ledger_synced_at'),
     kpis, emails_daily, funnel, ads_daily, ads_totals, views_daily, top_pages, etsy, ledger, spend_by_supplier, agencies, orders,
     replies, tests, products, email_test: await emailTestResults(env).catch(() => null),
+    team: await companySnapshot(env, { full: true }).catch(e => ({ error: e.message })),
   }), { headers: { ...HEAD, 'content-type': 'application/json' } });
 }
 

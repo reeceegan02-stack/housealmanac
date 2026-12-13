@@ -6,6 +6,7 @@ import { systemsCheck } from './check.js';
 import { samplesStatus } from './outreach.js';
 import { adsSummary } from './ads.js';
 import { emailTestResults } from './variants.js';
+import { companySnapshot } from './company.js';
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;
@@ -72,8 +73,9 @@ export async function buildStatus(env) {
     inbox_7d: await q(`SELECT kind, count(*) n FROM events WHERE at >= ? AND (kind LIKE 'inbox%' OR kind IN ('general_mail','agent_mail','etsy_forward','owner_reply_sent')) GROUP BY kind`, since7),
     outbox: { sent: Number(await kvGet(env, 'outbox_sent_count') || 0),
       queue: await q(`SELECT kind, status, count(*) n FROM outbox_queue GROUP BY kind, status`).catch(() => []) },
-    agents: (await q(`SELECT at, kind, detail FROM events WHERE kind IN ('agent_ops','agent_growth','agent_improve','agent_error') ORDER BY id DESC LIMIT 6`))
+    agents: (await q(`SELECT at, kind, detail FROM events WHERE kind IN ('agent_ops','agent_growth','agent_improve','agent_error','agent_md','agent_fd','agent_sales','agent_marketing','agent_website') ORDER BY id DESC LIMIT 6`))
       .map(e => { let d = {}; try { d = JSON.parse(e.detail); } catch {} return { at: e.at, agent: e.kind, note: scrub(d.final, 400), actions: (d.actions || []).map(a => a.tool) }; }),
+    company: await companySnapshot(env).catch(e => ({ error: e.message })), // the team: targets vs actuals, reports, open actions (scrubbed); R&D and browser jobs are owner rd/browser
     improvement: JSON.parse(await kvGet(env, 'improve_report') || 'null'), // weekly review (already scrubbed); the Monday code session works from it
     vouchers: await q(`SELECT product, status, count(*) n FROM vouchers WHERE session_id NOT LIKE 'test-%' GROUP BY product, status`).catch(() => []),
     controls: { outreach_paused_by_agent: (await kvGet(env, 'agent_outreach_paused')) === 'true', outreach_per_day_override: await kvGet(env, 'agent_outreach_per_day') },

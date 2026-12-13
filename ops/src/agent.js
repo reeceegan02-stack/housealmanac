@@ -21,6 +21,7 @@ import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 const today = () => new Date().toISOString().slice(0, 10);
 
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
+import { ROLES as COMPANY_ROLES, runCompanyRole } from './company.js';
 
 // ---------- tools ----------
 const TOOLS = {
@@ -240,7 +241,9 @@ Never include names of people or businesses, emails, street addresses or postcod
 Submit the review with the submit_review tool.` }],
   });
   const call = (data?.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_review');
-  const r = call?.input || await parseJson(env, text);
+  // The model sometimes rejects the forced tool call and answers in text (7-12 Dec): parse it, and if that fails keep the text.
+  let r = call?.input;
+  if (!r) { try { r = await parseJson(env, text); } catch { r = { summary: String(text || '').slice(0, 1500), findings: [] }; } }
   const s = (x, n) => scrub(x, n);
   const clean = {
     at: new Date().toISOString(),
@@ -262,7 +265,8 @@ export class AgentWorkflow extends WorkflowEntrypoint {
       await ensureSchema(env);
       let r;
       try {
-        r = which === 'growth' ? await growthAgent(env) : which === 'improve' ? await improveAgent(env) : await opsAgent(env);
+        r = COMPANY_ROLES.includes(which) ? await runCompanyRole(env, which)
+          : which === 'growth' ? await growthAgent(env) : which === 'improve' ? await improveAgent(env) : await opsAgent(env);
       } catch (e) {
         // Failures inside a workflow leave no trace otherwise (7 Dec: the review failed silently). This shows in status.json problems_7d.
         await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) });

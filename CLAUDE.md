@@ -4,6 +4,14 @@ House Almanac sells personalised map prints about homes and places (https://hous
 Where You Grew Up, Then & Now and Our Story, each framed, unframed or as a digital file.
 Owner: Reece Egan-Sheath, sole trader, Manchester. Claude runs the business; Reece only signs in, approves and pays.
 Goal set by Reece: grow towards £1m/yr revenue.
+**Governance from 13 Dec 2026 (Reece): he is the INVESTOR, not the operator.** "THE MD should be setting the targets and holding agents
+accountable and working with them to hit the targets... It should be one continuous loop. I should be used as an investor. I've provided 2k:
+the only time u should be contacted is for monthly update and if you need more than the 2k. Everything else sits with the MD and FD. Whatever
+direction they think the company needs to take is what should happen." So: the in-worker team (ops/src/company.js, see Agents) runs the
+company; Reece hears only through the MD's monthly investor pack (1st working day), a funding request (beyond £2,000), or an owner_only email
+for something only he can physically do (sign in, an account setting, a charge on his card, a customer refund outside the automatic rules;
+at most weekly). No Monday email, no FYIs, no ACTION NEEDED emails to him. Sessions follow the same rule: don't ask Reece what the MD or FD
+can decide. Card charges still need his explicit yes per purchase (a hard rule): the MD lists them in the monthly pack.
 Standing approvals from Reece (9 Nov 2026): "full control" of marketing, orders, website and changes; he wants nothing to do with day-to-day.
 - Send all business email from hello@housealmanac.co.uk (never Reece's personal addresses).
 - Customer emails (proofs, order updates) and agent outreach/follow-ups: approved, no need to ask.
@@ -190,7 +198,8 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   flow. Cancel before approval → voucher reactivated. Inbox: buyers can get their code resent; unused vouchers within 14 days are refunded
   automatically (Stripe refund), anything else escalates. Admin: GET /admin/vouchers, POST /admin/voucher/test {email, product, recipient}.
 - **Cron every 30 min**: Prodigi tracking → "on its way" email; retry stuck orders (3 tries then alert); Stripe reconciliation (paid sessions
-  with no order get created, and hello@ is warned the webhook missed them); Monday 09:00 UTC weekly update to Reece (after the growth agent, includes its plan; POST /admin/summary {dry:true} previews it).
+  with no order get created, and hello@ is warned the webhook missed them); the team's daily loop (companyCron). The Monday weekly update
+  to Reece stopped on 13 Dec (investor model); POST /admin/summary {dry:true} still previews it.
 - **Admin API** (header `x-admin-key` = Worker secret ADMIN_KEY; not stored anywhere — rotate it in Worker settings if you need access):
   GET /admin/orders · GET /admin/order/:id · POST /admin/order/:id/restart · POST /admin/order/:id/approve · POST /admin/test-order
   · GET|POST /admin/prospects · GET /admin/events · POST /admin/send · POST /admin/summary · POST /admin/order/:id/set (fields) · POST /admin/stripe/reconcile · POST /admin/etsy/poll
@@ -217,7 +226,26 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
 - Worker cron rebuilds a privacy-safe snapshot every 30 min → public https://housealmanac-ops.reeceegan02.workers.dev/status.json
   (no names/emails/addresses; scrubbed). GitHub Action `.github/workflows/ops-status.yml` copies it every 2 h into the open issue
   labelled `ops-status` ("Ops status"). Scheduled cloud sessions can only reach GitHub, so they read that issue.
-- **In-worker agents** (`ops/src/agent.js`, Workflow `housealmanac-agents`, Claude API with bounded tools; run in Cloudflare, no laptop):
+- **The company team (13 Dec 2026, `ops/src/company.js`; runs in Workflow `housealmanac-agents` like the other agents)**:
+  heads at 06:00 UTC (sales = estate-agent email, marketing = Google Ads + Etsy, website, ops = orders/printing/alerts), FD 06:30, MD 07:00,
+  with catch-up runs if a role hasn't reported by its slot (companyCron). Each role gets its numbers (scorecard(), computed, never written
+  by an agent), its targets (KV company_targets, set by the MD; seed targets until then), its open actions (D1 company_actions) and the FD's
+  budget plan (KV budget_plan), acts with bounded tools, and files a report (KV report_<role>). Tools: sales set_outreach_volume (0-60,
+  capped by the FD's plan); marketing add_ads_negatives, google_ads_switch (pause/enable within the £280 cap); ops restart_order,
+  message_order_customer, resolve_alert; FD set_budget_plan; MD set_targets, assign_action, close_action, answer_customer,
+  email_investor (monthly_pack | funding_request | owner_only, guarded); everyone request_rd / request_browser / update_action.
+  Nobody can spend or move money. Forced tool calls are rejected by the model, so the loop uses auto tool choice; if a role never files
+  a report, its final text is kept as the report.
+  Alerts: our own emails To hello@ (ACTION NEEDED, Decision) are no longer forwarded to Reece; inbox.js stores them in D1 company_alerts
+  (kind system) for Operations. Customer escalations (escalate()) go to company_alerts kind customer; the MD answers them next morning
+  (the customer has a holding reply). Only subjects starting "House Almanac investor:" are forwarded to his Gmail.
+  R&D = the evening reviewer + the Monday/Thursday code sessions: the MD's rd actions (status.json company.actions_open, owner rd) come
+  first; a session that ships one writes "action #N" in its Log line in business/improvements.md and syncDoneFromLog closes it.
+  Browser jobs (owner browser) are done by the scheduled task "House Almanac browser jobs" when the laptop and Chrome are on; they too
+  write "action #N" in the Log. Claude spend per calendar month is tracked in KV claude_usd_m_YYYY-MM (the $200 org limit).
+  Dashboard: "The team" section shows targets vs actuals, today's reports and open actions. status.json `company` is the scrubbed version.
+- **Older in-worker agents** (`ops/src/agent.js`): the daily ops agent and weekly growth agent are no longer scheduled (the team replaced
+  them, 13 Dec); the improvement reviewer still runs every evening as R&D:
   - Daily ops agent 07:00 UTC: reads the snapshot; can restart stuck orders, pause/resume outreach (kv agent_outreach_paused),
     and email Reece only when he must act (once per run).
   - Weekly growth agent Mondays 07:00 UTC: estate agents only. Sets outreach per-day (kv agent_outreach_per_day, 0-40) and writes a

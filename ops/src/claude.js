@@ -18,6 +18,8 @@ async function trackUsage(env, model, u = {}) {
     const key = new Date().toISOString().slice(0, 10) >= PROMO_ENDS ? 'claude_usd_paid' : 'claude_usd_promo';
     const prev = Number(await kvGet(env, key) || 0);
     await kvSet(env, key, String(prev + usd));
+    const mk = `claude_usd_m_${new Date().toISOString().slice(0, 7)}`; // per calendar month, for the $200 monthly limit (FD watches it)
+    await kvSet(env, mk, String(Number(await kvGet(env, mk) || 0) + usd));
   } catch (e) { /* never block on tracking */ }
 }
 

@@ -56,6 +56,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS etsy_listing_stats (day TEXT, listing_id TEXT, title TEXT, views INTEGER, favourites INTEGER, price REAL, PRIMARY KEY (day, listing_id))`,
   `CREATE TABLE IF NOT EXISTS page_views (day TEXT, path TEXT, n INTEGER, PRIMARY KEY (day, path))`,
   `CREATE TABLE IF NOT EXISTS ad_conversions (session_id TEXT PRIMARY KEY, gclid TEXT, at TEXT, value_pence INTEGER, kind TEXT, uploaded_at TEXT, upload_error TEXT)`,
+  // The company team (13 Dec 2026, company.js): actions the MD assigns, and alerts/customer escalations the team handles instead of Reece.
+  `CREATE TABLE IF NOT EXISTS company_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, owner TEXT, title TEXT, detail TEXT, due TEXT, status TEXT, updated_at TEXT, result TEXT, created_by TEXT)`,
+  `CREATE TABLE IF NOT EXISTS company_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, kind TEXT, from_email TEXT, subject TEXT, body TEXT, order_id TEXT, suggestion TEXT, status TEXT, handled_at TEXT, handled_by TEXT, reply TEXT)`,
 ];
 
 // Additive changes to existing tables (each runs once; "duplicate column" errors are ignored).
@@ -124,7 +127,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-05.1';
+export const CODE_VERSION = '2026-12-13.1';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }
