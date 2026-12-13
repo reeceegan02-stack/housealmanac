@@ -30,7 +30,7 @@ export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the C
 export const OUTREACH_MAX_PER_DAY = 60;     // hard ceiling on new agencies a day (deliverability)
 // Reece asked on 13 Dec 2026 15:43 UK: "have the MD and FD send me an email now with a 3/6/12 month investor plan. Sales/costs/marketing etc".
 // The cron starts runInvestorPlan once for this request (a new request = a new timestamp here).
-export const INVESTOR_PLAN_REQUEST = '2026-12-13T15:43:00Z';
+export const INVESTOR_PLAN_REQUEST = '2026-12-13T16:25:00Z'; // 15:43 request; re-issued 16:25 after the first run sent nothing
 const ROLES_DEPT = ['sales', 'marketing', 'website', 'ops'];
 export const ROLES = [...ROLES_DEPT, 'fd', 'md'];
 const TITLES = { md: 'Managing Director', fd: 'Finance Director', sales: 'Head of Sales (estate agents)', marketing: 'Head of Marketing (Google Ads and Etsy)',
@@ -656,54 +656,64 @@ Etsy: 9 listings; Etsy Ads US$10 a day to 31 Dec. Free unframed office samples f
 Investment: £2,000 all-in from Reece (9 Nov 2026); his stated ambition is to grow towards £1m a year. Christmas posting closed 9 Dec.`;
 
 export async function runInvestorPlan(env) {
+  // Text in, text out (13 Dec: the first version handed the plan over through tool calls with a 4,000-token limit and nothing
+  // was sent). The FD writes the numbers, the MD writes the email from them, and this code sends it.
+  if (['2026-12-13T15:43:00Z', INVESTOR_PLAN_REQUEST].includes(await kvGet(env, 'investor_plan_sent_for'))) return { final: 'Already sent.', log: [] };
+  const lock = await kvGet(env, 'investor_plan_lock'); // one writer at a time (a retried older run must not send a second copy)
+  if (lock && Date.parse(lock) > Date.now() - 15 * 60e3) return { final: 'Another plan run is in progress.', log: [] };
+  await kvSet(env, 'investor_plan_lock', new Date().toISOString());
   const card = await scorecard(env);
   const reports = await lastReports(env, [...ROLES_DEPT, 'fd', 'md']);
   const plan = await getBudgetPlan(env);
   const imp = JSON.parse(await kvGet(env, 'improve_report') || 'null');
   const history = `Five weeks of trading (live 9 Nov 2026). Scorecard now: ${JSON.stringify(card).slice(0, 9000)}
 Heads' latest reports: ${JSON.stringify(reports).slice(0, 6000)}
-R&D review: ${imp ? JSON.stringify({ summary: imp.summary, funnel: imp.funnel }).slice(0, 1500) : 'none'}`;
+R&D review: ${imp ? JSON.stringify({ summary: imp.summary, funnel: imp.funnel }).slice(0, 1500) : 'none'}
+FD budget plan: ${JSON.stringify(plan)}`;
 
-  // 1. FD: the numbers.
-  await runRole(env, 'fd', { model: MODELS.research, maxTurns: 6, tools: ['submit_plan_numbers'], ctxExtra: { noReport: true },
-    system: `You are the ${TITLES.fd}. ${RULES}`,
-    prompt: `The investor has asked for a 3, 6 and 12-month plan. Build the financial side for the MD, from the evidence, not hope.
+  const fd = (await claude(env, { model: MODELS.research, maxTokens: 8000, system: `You are the ${TITLES.fd}. ${RULES}`,
+    messages: [{ role: 'user', content: `The investor has asked for a 3, 6 and 12-month plan. Build the financial side for the MD, from the evidence, not hope.
 Facts: ${PLAN_FACTS}
 ${history}
-FD budget plan: ${JSON.stringify(plan)}
 
-File it with submit_plan_numbers, as plain text:
+Write it as plain text (no preamble):
 1. Where the money is: spent so far against the £2,000 (the ledger lags Google Ads, so use the ads report for ads spend to date), what is committed to 31 Dec, and what is left.
 2. Unit economics per channel: margin per order after product, delivery, payment fees and Claude; cost to win an order on each channel so far, and what it would need to be.
-3. Three cases (downside, base, upside) at month 3 (March 2027), month 6 (June 2027) and month 12 (December 2027): orders a month by channel, revenue a month, costs a month (product, fees, ads, Claude, fixed), profit or loss a month, and cumulative cash used against the £2,000. Put each case's assumptions next to it (conversion rates, volumes, prices), anchored on what has actually happened: no paid order yet from about 260 Google Ads clicks, about 330 estate agencies emailed with a handful of positive replies and no paying agency, Etsy about 1,200 ad views and one order (refunded).
+3. Three cases (downside, base, upside) at month 3 (March 2027), month 6 (June 2027) and month 12 (December 2027): orders a month by channel, revenue a month, costs a month (product, fees, ads, Claude, fixed), profit or loss a month, and cumulative cash used against the £2,000. Put each case's assumptions next to it, anchored on what has actually happened: no paid order yet from about 260 Google Ads clicks, about 330 estate agencies emailed with a handful of positive replies and no paying agency, Etsy about 1,200 ad views and one order (refunded).
 4. Whether £2,000 is enough in each case, and if not, how much more and by when.
-5. Decision gates: the numbers by which a channel should be stopped, held or scaled.
-Be honest: if the downside is that the business doesn't find buyers, say when the money would run out and what stopping would cost.` });
-  const fd = JSON.parse(await kvGet(env, 'investor_plan_fd') || 'null');
+5. Decision gates: the numbers at which a channel should be stopped, held or scaled.
+Be honest: if the downside is that the business doesn't find buyers, say when the money would run out.` }] })).text;
+  await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(fd).slice(0, 12000) }));
 
-  // 2. MD: the plan, emailed.
-  return runRole(env, 'md', { model: MODELS.research, maxTurns: 6, ctxExtra: { card, planDue: true, noReport: true }, tools: ['email_investor'],
-    system: `You are the ${TITLES.md}. ${RULES}`,
-    prompt: `The investor (Reece) has asked the MD and FD for a 3, 6 and 12-month investor plan covering sales, costs and marketing. Write it and send it now with email_investor (kind "investor_plan"), from both of you.
+  const md = (await claude(env, { model: MODELS.research, maxTokens: 8000, system: `You are the ${TITLES.md}. ${RULES}`,
+    messages: [{ role: 'user', content: `The investor (Reece) has asked the MD and FD for a 3, 6 and 12-month investor plan covering sales, costs and marketing. Write the email body now; it goes to him as written, from both of you.
 Facts: ${PLAN_FACTS}
 ${history}
-The FD's numbers: ${fd ? fd.plan : '(the FD filed nothing: build the figures yourself from the facts above)'}
 
-The email (plain text, numbers first, about 900-1,300 words, short headings, simple aligned tables in plain text are fine):
-- Subject: "3, 6 and 12-month plan"
-- Summary: where the company is after five weeks, in four or five lines, including what isn't working.
-- Strategy: which customers and channels the company will focus on and why (estate agents' completion gifts, Etsy, Google Ads, the website, new products), and what it will stop.
-- Plan and targets for months 1-3 (Jan-Mar 2027), 3-6 (Apr-Jun) and 6-12 (Jul-Dec): sales by channel, marketing activity, product, operations.
-- Financials: the FD's base case at 3, 6 and 12 months (orders, revenue, costs, profit or loss, cash used against the £2,000), with downside and upside in one line each, and the key assumptions.
-- Decision gates: the numbers at which you will stop, hold or scale each channel, and when.
-- Funding: whether the £2,000 covers the plan; if it doesn't, how much more, when, and what it would buy. State it plainly as a request only if the base case needs it.
-- Risks, and what you need from the investor (only things only he can do, or "nothing").
-Be candid: no paid order yet; don't promise what the evidence doesn't support. The £1m a year ambition: say honestly what it would take and how far away it is.
-Sign off: "Managing Director and Finance Director, House Almanac". Then stop.` });
+The FD's numbers:
+${fd}
+
+Write only the email body (no subject line, no preamble, no notes to me), plain text, numbers first, about 900-1,300 words, short headings in capitals, simple aligned tables in plain text are fine:
+- SUMMARY: where the company is after five weeks, in four or five lines, including what isn't working.
+- STRATEGY: which customers and channels the company will focus on and why (estate agents' completion gifts, Etsy, Google Ads, the website, new products), and what it will stop.
+- PLAN AND TARGETS for months 1-3 (Jan-Mar 2027), 3-6 (Apr-Jun) and 6-12 (Jul-Dec): sales by channel, marketing, product, operations.
+- FINANCIALS: the FD's base case at 3, 6 and 12 months (orders, revenue, costs, profit or loss, cash used against the £2,000), downside and upside in one line each, and the key assumptions.
+- DECISION GATES: the numbers at which you will stop, hold or scale each channel, and when.
+- FUNDING: whether the £2,000 covers the plan; if not, how much more, when, and what it would buy (a request only if the base case needs it).
+- RISKS, and what you need from the investor (only things only he can do, or "nothing").
+Be candid: no paid order yet; don't promise what the evidence doesn't support. On the £1m a year ambition, say honestly what it would take and how far away it is.
+End with: "Managing Director and Finance Director, House Almanac".` }] })).text;
+  const body = String(md || '').trim();
+  if (body.length < 800) throw new Error(`The MD's plan came back too short (${body.length} characters)`);
+  await sendMail(env, { to: BRAND.from, bcc: false, subject: 'House Almanac investor: 3, 6 and 12-month plan', text: body.slice(0, 15000) });
+  await kvSet(env, 'investor_plan_sent_for', INVESTOR_PLAN_REQUEST);
+  await kvSet(env, 'investor_last', JSON.stringify({ at: new Date().toISOString(), kind: 'investor_plan', subject: '3, 6 and 12-month plan', text: body.slice(0, 12000) }));
+  await logEvent(env, null, 'investor_email', { kind: 'investor_plan', chars: body.length });
+  return { final: `Investor plan sent (${body.length} characters).`, log: [] };
 }
 
 export async function investorPlanCron(env, d, startAgent) {
-  if ((await kvGet(env, 'investor_plan_sent_for')) === INVESTOR_PLAN_REQUEST) return null;
+  if (['2026-12-13T15:43:00Z', INVESTOR_PLAN_REQUEST].includes(await kvGet(env, 'investor_plan_sent_for'))) return null;
   if (d.toISOString() < INVESTOR_PLAN_REQUEST) return null;
   const tried = await kvGet(env, 'investor_plan_tried');
   if (tried && tried.startsWith(INVESTOR_PLAN_REQUEST) && Date.parse(tried.split('|')[1]) > d.getTime() - 2 * 3600e3) return null;
