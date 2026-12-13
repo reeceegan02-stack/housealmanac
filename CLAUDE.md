@@ -244,6 +244,13 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   Browser jobs (owner browser) are done by the scheduled task "House Almanac browser jobs" when the laptop and Chrome are on; they too
   write "action #N" in the Log. Claude spend per calendar month is tracked in KV claude_usd_m_YYYY-MM (the $200 org limit).
   Dashboard: "The team" section shows targets vs actuals, today's reports and open actions. status.json `company` is the scrubbed version.
+  **Investor format (Reece, 13 Dec 18:23): slides, not long emails.** "I want some visual slides maybe 4-5 ... what has happened, these are
+  the changes, then 3/6/12 months outcomes, then risks/rewards/good/bad ... We are dealing with SENIOR employees. High level stuff should be
+  passed. Not the workings." So the monthly pack, a funding request and any plan go as a five-slide deck (ops/src/deck-html.js + deck.js):
+  1 where we are (six headline numbers computed by code, investorKpis) · 2 what happened · 3 what we're changing (owner) · 4 outcomes at
+  3/6/12 months (base case, downside/upside) · 5 good/bad/rewards/risks + "needed from you". Rendered by Browser Rendering; the email has a
+  two-line top (verdict, what's needed), the slides inline as pictures, the PDF attached and kept in FILES (deck-*.pdf). owner_only notes
+  stay text, under 80 words. email_investor rejects text for the deck kinds.
   Investor plan on request: Reece asked 13 Dec for a 3/6/12-month plan from the MD and FD. company.js INVESTOR_PLAN_REQUEST (a timestamp)
   makes the cron run runInvestorPlan once: the FD files the numbers (KV investor_plan_fd), the MD emails the plan (email_investor kind
   investor_plan). For a new request, set a new timestamp and deploy.

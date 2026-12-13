@@ -15,7 +15,8 @@
 //   19:00  R&D (the improvement reviewer in agent.js) reviews the evidence; its findings reach the MD next morning.
 // Agents have bounded tools only: none of them can spend money or move it. Anything that needs a new charge on Reece's card goes
 // into the investor pack's spend list, for his yes.
-import { claude, MODELS, AUTO_RELOAD } from './claude.js';
+import { claude, MODELS, AUTO_RELOAD, parseJson } from './claude.js';
+import { DECK_SCHEMA, cleanDeck, money } from './deck-html.js';
 import { kvGet, kvSet, logEvent, BRAND } from './util.js';
 import { buildStatus, scrub } from './status.js';
 import { adsDetailForAgent, queueNegatives, adsAdminCommand, ADS_CAP_GBP } from './ads.js';
@@ -30,8 +31,9 @@ export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the C
 export const OUTREACH_MAX_PER_DAY = 60;     // hard ceiling on new agencies a day (deliverability)
 // Reece asked on 13 Dec 2026 15:43 UK: "have the MD and FD send me an email now with a 3/6/12 month investor plan. Sales/costs/marketing etc".
 // The cron starts runInvestorPlan once for this request (a new request = a new timestamp here).
-export const INVESTOR_PLAN_REQUEST = '2026-12-13T17:15:00Z'; // the 15:43 request, re-issued after runs that sent nothing (thinking used up the reply limit)
-const PLAN_SAME_REQUEST = ['2026-12-13T15:43:00Z', '2026-12-13T16:25:00Z', '2026-12-13T16:55:00Z', INVESTOR_PLAN_REQUEST]; // sent for any of these = done
+// 15:43 request: sent 17:34 as a long email. 18:23 Reece: too long, wants 4-5 slides, high level, no workings → re-sent as a deck.
+export const INVESTOR_PLAN_REQUEST = '2026-12-13T18:50:00Z';
+const PLAN_SAME_REQUEST = [INVESTOR_PLAN_REQUEST]; // sent for any of these = done
 const ROLES_DEPT = ['sales', 'marketing', 'website', 'ops'];
 export const ROLES = [...ROLES_DEPT, 'fd', 'md'];
 const TITLES = { md: 'Managing Director', fd: 'Finance Director', sales: 'Head of Sales (estate agents)', marketing: 'Head of Marketing (Google Ads and Etsy)',
@@ -386,15 +388,20 @@ const TOOLS = {
     },
   },
   email_investor: {
-    def: { name: 'email_investor', description: 'MD only. Email Reece, the investor. Allowed for: the monthly investor pack (first working day of the month); a funding request if the company needs more than the £2,000; and owner_only, for something only he can physically do (sign in, an account setting, a charge on his card, or a customer refund the automatic rules do not cover), at most once a week and only when it blocks sales or a customer. Never day-to-day updates.',
-      input_schema: { type: 'object', required: ['kind', 'subject', 'text'], properties: { kind: { type: 'string', enum: ['monthly_pack', 'funding_request', 'owner_only', 'investor_plan'] }, subject: { type: 'string' }, text: { type: 'string' } } } },
-    async run(env, { kind, subject, text }, ctx) {
+    def: { name: 'email_investor', description: 'MD only. Email Reece, the investor. Allowed for: the monthly investor pack (first working day of the month); a funding request if the company needs more than the £2,000; and owner_only, for something only he can physically do (sign in, an account setting, a charge on his card, or a customer refund the automatic rules do not cover), at most once a week and only when it blocks sales or a customer. Never day-to-day updates. The pack, a funding request and a plan go as a five-slide deck (give `deck`; high level, results and decisions, never the workings): what happened, what is changing, outcomes at 3/6/12 months, good/bad/risks/rewards; the headline numbers are added by code. owner_only is `text`: under 80 words, what he must do, where, and why it matters.',
+      input_schema: { type: 'object', required: ['kind', 'subject'], properties: { kind: { type: 'string', enum: ['monthly_pack', 'funding_request', 'owner_only', 'investor_plan'] }, subject: { type: 'string' }, text: { type: 'string', description: 'owner_only only' }, deck: DECK_SCHEMA } } },
+    async run(env, { kind, subject, text, deck }, ctx) {
       if (ctx.role !== 'md') return 'Only the MD contacts the investor.';
+      let cleaned = null;
+      if (kind !== 'owner_only') {
+        const c = cleanDeck(deck);
+        if (c.error) return `Not sent: ${c.error} The ${kind.replace('_', ' ')} goes as a deck (the deck field), not text.`;
+        cleaned = c.deck;
+      } else if (!text || String(text).split(/\s+/).length > 120) return 'Not sent: owner_only needs `text` under 80 words (what he must do, where, why).';
       if (kind === 'investor_plan') {
         if (!ctx.planDue) return 'Not allowed: the investor plan is only sent when the investor asks for one.';
         if ((await kvGet(env, 'investor_plan_sent_for')) === INVESTOR_PLAN_REQUEST) return 'The plan for this request was already sent.';
         await kvSet(env, 'investor_plan_sent_for', INVESTOR_PLAN_REQUEST);
-  await stage(`sent (${body.length} characters)`);
       } else if (kind === 'monthly_pack') {
         if (!ctx.packDue) return 'Not allowed: the monthly pack goes on the first working day of the month only.';
         if (await kvGet(env, `investor_pack_${month()}`)) return 'This month\'s pack was already sent.';
@@ -409,7 +416,15 @@ const TOOLS = {
         if (await kvGet(env, `investor_funding_${month()}`)) return 'A funding request already went this month.';
       }
       // The 'House Almanac investor:' prefix is what the inbox forwards to Reece's Gmail; nothing else reaches him.
-      await sendMail(env, { to: BRAND.from, bcc: false, subject: `House Almanac investor: ${String(subject).replace(/^House Almanac investor:\s*/i, '')}`.slice(0, 160), text: String(text).slice(0, 12000) });
+      if (cleaned) {
+        const { sendDeck } = await import('./deck.js');
+        const title = kind === 'monthly_pack' ? `${new Date(Date.now() - 5 * 86400e3).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/London' })} pack`
+          : kind === 'funding_request' ? 'Funding request' : '3, 6 and 12-month plan';
+        const r = await sendDeck(env, { subject, title, deck: cleaned, kpis: await investorKpis(env, ctx.card || await scorecard(env)), signoff: 'Managing Director, House Almanac' });
+        text = r.text;
+      } else {
+        await sendMail(env, { to: BRAND.from, bcc: false, subject: `House Almanac investor: ${String(subject).replace(/^House Almanac investor:\s*/i, '')}`.slice(0, 160), text: String(text).slice(0, 3000) });
+      }
       if (kind !== 'owner_only') await kvSet(env, kind === 'monthly_pack' ? `investor_pack_${month()}` : `investor_funding_${month()}`, new Date().toISOString());
       await kvSet(env, 'investor_last', JSON.stringify({ at: new Date().toISOString(), kind, subject: String(subject).slice(0, 140), text: String(text).slice(0, 12000) }));
       await logEvent(env, null, 'investor_email', { kind, subject: S(subject, 140) });
@@ -585,7 +600,7 @@ Do this:
 4. R&D works on Mondays and Thursdays: keep at most 5 rd actions open, the most valuable first (due dates set the order).
 5. Answer every waiting customer today (answer_customer) within the published policy and the KB; refunds the automatic rules don't cover need Reece (email_investor owner_only, with the amount and why). Chase Operations on alerts older than a day.
 6. Spending that needs the investor's card (a budget increase, credit beyond auto-reload, a new listing fee) cannot be done by anyone in the team: list it in the next monthly pack with the amount.
-${packDue ? `7. Monthly investor pack (email_investor, kind monthly_pack): plain text, numbers first, under 600 words: revenue and orders; spend in the month and total against the £2,000; each channel against its targets (sales email, Google Ads, Etsy, website); what the team changed and why; targets and plan for next month; risks; spend that needs the investor's card (item and amount), or "none"; funding needed beyond £2,000, or "none". Sign it "Managing Director, House Almanac".` : '7. Do not email the investor except as the email_investor rules allow (the pack goes on the first working day of the month).'}
+${packDue ? `7. Monthly investor pack (email_investor, kind monthly_pack, with a deck): five slides for a busy senior investor who wants results and decisions, never the workings. happened: the month's results by channel (revenue, orders, what worked, what didn't). changes: what the team is changing next month and who owns it. outcomes: the FD's current base case at 3, 6 and 12 months from now, plus downside and upside in a line each. good/bad/risks/rewards: 2-3 short lines each. ask: card charges he must approve (item and amount), funding beyond £2,000, or "Nothing". The headline numbers (revenue, spend, agencies, ads, Etsy, website) are added by code.` : '7. Do not email the investor except as the email_investor rules allow (the pack goes on the first working day of the month).'}
 Finish with submit_report: the company rag, the 2-4 decisions you made today, and what you expect to move by tomorrow.` });
   }
   throw new Error(`Unknown company role ${role}`);
@@ -648,7 +663,25 @@ export async function companyCron(env, d, startAgent) {
   return Promise.all(jobs);
 }
 
-// ---------- the investor plan (on request): the FD builds the numbers, the MD writes the plan and emails it ----------
+// The six headline numbers on slide 1 of every investor deck: computed here, never written by a model.
+export async function investorKpis(env, card) {
+  const f = card.finance || {}, s = card.sales || {}, m = card.marketing || {}, w = card.website || {}, ads = m.google_ads || {};
+  // The ledger logs Google Ads when billed, so add what the ads report shows beyond it.
+  const la = await env.DB.prepare(`SELECT coalesce(sum(amount_gbp), 0) gbp FROM ledger WHERE type = 'cost' AND supplier = 'Google Ads'`).first().catch(() => null);
+  const ledgerAds = Number(la?.gbp) || 0;
+  const spent = Math.round((Number(f.spent_gbp) || 0) - ledgerAds + Math.max(ledgerAds, Number(ads.spend_total_gbp) || 0));
+  const n = (v) => (Number(v) || 0).toLocaleString('en-GB');
+  return [
+    { label: 'Revenue', value: money(f.revenue_gbp), sub: `${n(f.paid_orders)} paid order${f.paid_orders === 1 ? '' : 's'} so far` },
+    { label: 'Spent', value: money(spent), sub: `of £2,000 · ${money(2000 - spent)} left` },
+    { label: 'Agencies emailed', value: n(s.agencies_emailed_total), sub: `${n(s.agencies_engaged_total)} interested · ${n(s.paying_agencies)} paying` },
+    { label: 'Google Ads', value: money(ads.spend_total_gbp), sub: `${n(ads.clicks_total)} clicks · ${n(ads.sales_total)} sales` },
+    { label: 'Etsy', value: n(m.etsy_views_7d), sub: `listing views in 7 days · ${n(m.etsy_orders_30d)} orders in 30` },
+    { label: 'Website', value: n(w.page_views_7d), sub: `page views in 7 days · ${n(w.checkouts_started_7d)} checkout${w.checkouts_started_7d === 1 ? '' : 's'} started` },
+  ];
+}
+
+// ---------- the investor plan (on request): the FD builds the numbers, the MD turns them into a five-slide deck ----------
 const PLAN_FACTS = `Prices (free UK delivery, not VAT-registered) and what each costs us: unframed A3 £39 (Prodigi £21.66), framed A3 £89 (£51.66),
 unframed A2 £55 (£28.86), framed A2 £129 (£63.66), digital file £19 (about £0.30 of research); estate-agent completion gift £75 framed or £39
 unframed, then £65 with AGENCY10 (always paid up front). Stripe takes about 1.5% + 20p; Etsy takes about 6.5% + 4% + 40p a sale. Each order
@@ -682,48 +715,61 @@ Heads' latest reports: ${JSON.stringify(reports).slice(0, 6000)}
 R&D review: ${imp ? JSON.stringify({ summary: imp.summary, funnel: imp.funnel }).slice(0, 1500) : 'none'}
 FD budget plan: ${JSON.stringify(plan)}`;
 
-  const fd = (await claude(env, { model: MODELS.research, maxTokens: 16000, system: `You are the ${TITLES.fd}. ${RULES}`,
-    messages: [{ role: 'user', content: `The investor has asked for a 3, 6 and 12-month plan. Build the financial side for the MD, from the evidence, not hope.
+  // The FD's numbers: reuse today's if there are any (the deck must match the numbers already given), else work them out.
+  const prevFd = JSON.parse(await kvGet(env, 'investor_plan_fd') || 'null');
+  let fd = prevFd && Date.parse(prevFd.at) > Date.now() - 24 * 3600e3 ? prevFd.plan : '';
+  if (!fd) {
+    fd = (await claude(env, { model: MODELS.research, maxTokens: 16000, system: `You are the ${TITLES.fd}. ${RULES}`,
+      messages: [{ role: 'user', content: `The investor has asked for a 3, 6 and 12-month plan. Build the financial side for the MD, from the evidence, not hope.
 Facts: ${PLAN_FACTS}
 ${history}
 
 Write it as plain text (no preamble):
 1. Where the money is: spent so far against the £2,000 (the ledger lags Google Ads, so use the ads report for ads spend to date), what is committed to 31 Dec, and what is left.
 2. Unit economics per channel: margin per order after product, delivery, payment fees and Claude; cost to win an order on each channel so far, and what it would need to be.
-3. Three cases (downside, base, upside) at month 3 (March 2027), month 6 (June 2027) and month 12 (December 2027): orders a month by channel, revenue a month, costs a month (product, fees, ads, Claude, fixed), profit or loss a month, and cumulative cash used against the £2,000. Put each case's assumptions next to it, anchored on what has actually happened: no paid order yet from about 260 Google Ads clicks, about 330 estate agencies emailed with a handful of positive replies and no paying agency, Etsy about 1,200 ad views and one order (refunded).
+3. Three cases (downside, base, upside) at month 3, month 6 and month 12: orders a month by channel, revenue a month, costs a month (product, fees, ads, Claude, fixed), profit or loss a month, and cash in hand (the £2,000 less all spending plus all takings). Put each case's assumptions next to it, anchored on what has actually happened.
 4. Whether £2,000 is enough in each case, and if not, how much more and by when.
 5. Decision gates: the numbers at which a channel should be stopped, held or scaled.
 Be honest: if the downside is that the business doesn't find buyers, say when the money would run out.` }] })).text;
-  await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(fd).slice(0, 12000) }));
-  await stage(`FD numbers written (${String(fd || '').length} characters)`);
+    await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(fd).slice(0, 12000) }));
+  }
+  await stage(`FD numbers ready (${String(fd || '').length} characters${fd === prevFd?.plan ? ', reused' : ''})`);
+  const prevMd = JSON.parse(await kvGet(env, 'investor_last') || 'null');
+  const mdBefore = prevMd?.kind === 'investor_plan' && Date.parse(prevMd.at) > Date.now() - 24 * 3600e3 ? prevMd.text : '';
 
-  const md = (await claude(env, { model: MODELS.research, maxTokens: 16000, system: `You are the ${TITLES.md}. ${RULES}`,
-    messages: [{ role: 'user', content: `The investor (Reece) has asked the MD and FD for a 3, 6 and 12-month investor plan covering sales, costs and marketing. Write the email body now; it goes to him as written, from both of you.
+  const tool = { name: 'submit_deck', description: 'Hand over the five-slide investor deck.', input_schema: DECK_SCHEMA };
+  const ask = `Reece, the investor, asked the MD and FD for a 3, 6 and 12-month plan (sales, costs, marketing). ${mdBefore ? 'You sent it as a long email; his reply: "I don\'t have time to read a huge email like that and work out my own outcomes. We are dealing with SENIOR employees. High level stuff should be passed. Not the workings." He wants 4-5 visual slides: what has happened, the changes, the 3/6/12-month outcomes, then risks/rewards/good/bad.' : 'He wants it as 4-5 visual slides: what has happened, the changes, the 3/6/12-month outcomes, then risks/rewards/good/bad. High level, no workings.'}
+Fill in the deck with submit_deck. Slide 1's headline numbers are added by code; you write everything else.
+Rules: results and decisions only; every line short enough to read at a glance (see the limits in the tool); plain English; numbers rounded; be candid (no paid order yet; don't promise what the evidence doesn't support). The outcomes are the FD's BASE case at month 3, 6 and 12 (orders a month, revenue a month, profit a month, cash in hand); downside and upside in one line each. The milestone for each is what will be true by then. If the base case needs more than the £2,000, say so in "ask" with the amount and when; otherwise "Nothing".
 Facts: ${PLAN_FACTS}
 ${history}
 
 The FD's numbers:
-${fd}
-
-Write only the email body (no subject line, no preamble, no notes to me), plain text, numbers first, about 900-1,300 words, short headings in capitals, simple aligned tables in plain text are fine:
-- SUMMARY: where the company is after five weeks, in four or five lines, including what isn't working.
-- STRATEGY: which customers and channels the company will focus on and why (estate agents' completion gifts, Etsy, Google Ads, the website, new products), and what it will stop.
-- PLAN AND TARGETS for months 1-3 (Jan-Mar 2027), 3-6 (Apr-Jun) and 6-12 (Jul-Dec): sales by channel, marketing, product, operations.
-- FINANCIALS: the FD's base case at 3, 6 and 12 months (orders, revenue, costs, profit or loss, cash used against the £2,000), downside and upside in one line each, and the key assumptions.
-- DECISION GATES: the numbers at which you will stop, hold or scale each channel, and when.
-- FUNDING: whether the £2,000 covers the plan; if not, how much more, when, and what it would buy (a request only if the base case needs it).
-- RISKS, and what you need from the investor (only things only he can do, or "nothing").
-Be candid: no paid order yet; don't promise what the evidence doesn't support. On the £1m a year ambition, say honestly what it would take and how far away it is.
-End with: "Managing Director and Finance Director, House Almanac".` }] })).text;
-  const body = String(md || '').trim();
-  await stage(`MD plan written (${body.length} characters)`);
-  if (body.length < 800) throw new Error(`The MD's plan came back too short (${body.length} characters)`);
-  await sendMail(env, { to: BRAND.from, bcc: false, subject: 'House Almanac investor: 3, 6 and 12-month plan', text: body.slice(0, 15000) });
+${String(fd).slice(0, 12000)}
+${mdBefore ? `\nThe plan email you sent earlier (keep the same numbers and direction):\n${mdBefore.slice(0, 9000)}` : ''}`;
+  let messages = [{ role: 'user', content: ask }];
+  let deck = null, why = '';
+  for (let attempt = 0; attempt < 2 && !deck; attempt++) {
+    const { text, data } = await claude(env, { model: MODELS.research, maxTokens: 16000, system: `You are the ${TITLES.md}, writing with the ${TITLES.fd}. ${RULES}`, messages, tools: [tool] });
+    const use = (data.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_deck');
+    let raw = use?.input;
+    if (!raw && text) { try { raw = await parseJson(env, text); } catch { raw = null; } }
+    const c = cleanDeck(raw);
+    if (c.deck) { deck = c.deck; break; }
+    why = c.error;
+    messages = [...messages, { role: 'assistant', content: data.content?.length ? data.content : [{ type: 'text', text: text || '(empty)' }] },
+      use ? { role: 'user', content: [{ type: 'tool_result', tool_use_id: use.id, content: `Not accepted: ${c.error} Call submit_deck again with the full deck.`, is_error: true }] }
+        : { role: 'user', content: `Not accepted: ${c.error} Use the submit_deck tool with the full deck.` }];
+  }
+  if (!deck) throw new Error(`The MD's deck was not usable: ${why}`);
+  await stage('deck written');
+  const { sendDeck } = await import('./deck.js');
+  const { text } = await sendDeck(env, { subject: '3, 6 and 12-month plan (5 slides)', title: '3, 6 and 12-month plan', deck, kpis: await investorKpis(env, card) });
   await kvSet(env, 'investor_plan_sent_for', INVESTOR_PLAN_REQUEST);
-  await stage(`sent (${body.length} characters)`);
-  await kvSet(env, 'investor_last', JSON.stringify({ at: new Date().toISOString(), kind: 'investor_plan', subject: '3, 6 and 12-month plan', text: body.slice(0, 12000) }));
-  await logEvent(env, null, 'investor_email', { kind: 'investor_plan', chars: body.length });
-  return { final: `Investor plan sent (${body.length} characters).`, log: [] };
+  await stage('sent (deck)');
+  await kvSet(env, 'investor_last', JSON.stringify({ at: new Date().toISOString(), kind: 'investor_plan', subject: '3, 6 and 12-month plan (5 slides)', text: text.slice(0, 12000) }));
+  await logEvent(env, null, 'investor_email', { kind: 'investor_plan', format: 'deck' });
+  return { final: 'Investor plan sent as a deck.', log: [] };
 }
 
 export async function investorPlanCron(env, d, startAgent) {
@@ -734,3 +780,5 @@ export async function investorPlanCron(env, d, startAgent) {
   await kvSet(env, 'investor_plan_tried', `${INVESTOR_PLAN_REQUEST}|${d.toISOString()}`);
   return startAgent(env, 'investor_plan', d.toISOString().slice(0, 16).replace(/[:T]/g, '-'));
 }
+
+export { TOOLS as _TOOLS }; // for tests

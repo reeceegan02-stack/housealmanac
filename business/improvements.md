@@ -36,6 +36,8 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-13 · Investor emails are now a five-slide deck (Reece: too long, wants high-level slides, not the workings): ops/src/deck-html.js,
+  deck.js; plan re-sent as slides; monthly pack, funding request and plan all use it.
 - 2026-12-13 · Fix: long replies came back empty (the model's thinking counts towards the reply limit, so the investor plan and the
   nightly review spent it all thinking). claude.js retries an empty max_tokens reply once with up-front thinking off; long writes get
   16,000 tokens. Investor plan re-issued.
