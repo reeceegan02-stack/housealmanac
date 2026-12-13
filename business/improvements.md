@@ -36,6 +36,9 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-13 · Fix: long replies came back empty (the model's thinking counts towards the reply limit, so the investor plan and the
+  nightly review spent it all thinking). claude.js retries an empty max_tokens reply once with up-front thinking off; long writes get
+  16,000 tokens. Investor plan re-issued.
 - 2026-12-13 · Company team set up (Reece: investor only; MD and FD run the company): daily heads (sales, marketing, website, ops), FD
   and MD with targets, actions and reports (ops/src/company.js); alerts and customer escalations go to the team, not Reece; Monday
   email replaced by a monthly investor pack. R&D: ship the MD's rd actions first and write "action #N" in the Log line when done.

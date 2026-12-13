@@ -30,9 +30,15 @@ export const MODELS = {
   fast: 'claude-haiku-5-5',
 };
 
-export async function claude(env, { model = MODELS.research, system, messages, maxTokens = 4000, tools, toolChoice, temperature, _continues = 0 }) {
+// Thinking (13 Dec 2026): Sonnet 5.5 and Haiku 5.5 think by default, and thinking tokens count towards max_tokens, so a long
+// piece of writing could spend the whole budget thinking and return no text (the investor plan and the nightly review did).
+// thinking: optional {type: 'between_tools'} (Sonnet 5.5: no up-front thinking) or {type: 'adaptive'}; effort: optional output_config.effort.
+// If a reply comes back empty because it hit max_tokens, it is retried once with up-front thinking off and medium effort.
+export async function claude(env, { model = MODELS.research, system, messages, maxTokens = 4000, tools, toolChoice, temperature, thinking, effort, _continues = 0, _emptyRetry = 0 }) {
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not set');
   const body = { model, max_tokens: maxTokens, messages };
+  if (thinking) body.thinking = thinking;
+  if (effort) body.output_config = { effort };
   if (system) body.system = system;
   if (tools) body.tools = tools;
   if (toolChoice) body.tool_choice = toolChoice;
@@ -55,7 +61,7 @@ export async function claude(env, { model = MODELS.research, system, messages, m
       // answer (which may span the pause) is complete.
       if (data.stop_reason === 'pause_turn' && _continues < 3) {
         const cont = await claude(env, {
-          model, system, maxTokens, tools, toolChoice, temperature,
+          model, system, maxTokens, tools, toolChoice, temperature, thinking, effort, _emptyRetry,
           messages: [...messages, { role: 'assistant', content: data.content }],
           _continues: _continues + 1,
         });
@@ -63,6 +69,15 @@ export async function claude(env, { model = MODELS.research, system, messages, m
         return { text: textOf(merged.content), data: merged };
       }
       const text = textOf(data.content || []);
+      const usedTool = (data.content || []).some(c => c.type === 'tool_use');
+      if (data.stop_reason === 'max_tokens' && !text.trim() && !usedTool && !_emptyRetry) {
+        const noThink = model === MODELS.research ? { type: 'between_tools' } : { type: 'disabled' };
+        try {
+          return await claude(env, { model, system, messages, maxTokens, tools, toolChoice, temperature, thinking: noThink, effort: 'medium', _emptyRetry: 1 });
+        } catch (e) {
+          return { text, data }; // the retry failed: give back what we had, as before
+        }
+      }
       return { text, data };
     }
     lastErr = `${r.status} ${await r.text()}`;
@@ -72,6 +87,11 @@ export async function claude(env, { model = MODELS.research, system, messages, m
     if (r.status === 400 && body.tool_choice && body.tool_choice.type !== 'auto' && /tool_choice/i.test(lastErr)) {
       body.tool_choice = { type: 'auto' };
       toolChoice = body.tool_choice; // pause_turn continuations reuse it
+      continue;
+    }
+    // A model that doesn't accept these thinking/effort settings: send the request without them.
+    if (r.status === 400 && (body.thinking || body.output_config) && /thinking|effort|output_config/i.test(lastErr)) {
+      delete body.thinking; delete body.output_config;
       continue;
     }
     if (r.status === 429 || r.status >= 500) {

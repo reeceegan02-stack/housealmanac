@@ -222,7 +222,7 @@ export async function improveAgent(env) {
     } },
   };
   const { text, data } = await claude(env, {
-    model: MODELS.research, maxTokens: 8000, tools: [REVIEW_TOOL], toolChoice: { type: 'tool', name: 'submit_review' },
+    model: MODELS.research, maxTokens: 16000, tools: [REVIEW_TOOL], toolChoice: { type: 'tool', name: 'submit_review' },
     system: `You are the weekly improvement reviewer for House Almanac. ${RULES}`,
     messages: [{ role: 'user', content: `Goal: more paid orders at a profit, fewer mistakes, less of Reece's time. Revenue so far is close to nil, so be candid about what isn't working.
 

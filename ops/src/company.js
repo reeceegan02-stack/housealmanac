@@ -30,8 +30,8 @@ export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the C
 export const OUTREACH_MAX_PER_DAY = 60;     // hard ceiling on new agencies a day (deliverability)
 // Reece asked on 13 Dec 2026 15:43 UK: "have the MD and FD send me an email now with a 3/6/12 month investor plan. Sales/costs/marketing etc".
 // The cron starts runInvestorPlan once for this request (a new request = a new timestamp here).
-export const INVESTOR_PLAN_REQUEST = '2026-12-13T16:55:00Z'; // the 15:43 request, re-issued 16:25 and 16:55 after runs that sent nothing
-const PLAN_SAME_REQUEST = ['2026-12-13T15:43:00Z', '2026-12-13T16:25:00Z', INVESTOR_PLAN_REQUEST]; // sent for any of these = done
+export const INVESTOR_PLAN_REQUEST = '2026-12-13T17:15:00Z'; // the 15:43 request, re-issued after runs that sent nothing (thinking used up the reply limit)
+const PLAN_SAME_REQUEST = ['2026-12-13T15:43:00Z', '2026-12-13T16:25:00Z', '2026-12-13T16:55:00Z', INVESTOR_PLAN_REQUEST]; // sent for any of these = done
 const ROLES_DEPT = ['sales', 'marketing', 'website', 'ops'];
 export const ROLES = [...ROLES_DEPT, 'fd', 'md'];
 const TITLES = { md: 'Managing Director', fd: 'Finance Director', sales: 'Head of Sales (estate agents)', marketing: 'Head of Marketing (Google Ads and Etsy)',
@@ -437,7 +437,7 @@ async function runRole(env, role, { system, prompt, tools, model, maxTurns = 8, 
   const log = [];
   let final = '';
   for (let turn = 0; turn < maxTurns; turn++) {
-    const { text, data } = await claude(env, { model, maxTokens: 4000, system, messages, tools: toolDefs });
+    const { text, data } = await claude(env, { model, maxTokens: model === MODELS.research ? 12000 : 8000, system, messages, tools: toolDefs });
     messages.push({ role: 'assistant', content: data.content });
     const calls = (data.content || []).filter(c => c.type === 'tool_use');
     if (!calls.length) { final = text; break; }
@@ -682,7 +682,7 @@ Heads' latest reports: ${JSON.stringify(reports).slice(0, 6000)}
 R&D review: ${imp ? JSON.stringify({ summary: imp.summary, funnel: imp.funnel }).slice(0, 1500) : 'none'}
 FD budget plan: ${JSON.stringify(plan)}`;
 
-  const fd = (await claude(env, { model: MODELS.research, maxTokens: 8000, system: `You are the ${TITLES.fd}. ${RULES}`,
+  const fd = (await claude(env, { model: MODELS.research, maxTokens: 16000, system: `You are the ${TITLES.fd}. ${RULES}`,
     messages: [{ role: 'user', content: `The investor has asked for a 3, 6 and 12-month plan. Build the financial side for the MD, from the evidence, not hope.
 Facts: ${PLAN_FACTS}
 ${history}
@@ -697,7 +697,7 @@ Be honest: if the downside is that the business doesn't find buyers, say when th
   await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(fd).slice(0, 12000) }));
   await stage(`FD numbers written (${String(fd || '').length} characters)`);
 
-  const md = (await claude(env, { model: MODELS.research, maxTokens: 8000, system: `You are the ${TITLES.md}. ${RULES}`,
+  const md = (await claude(env, { model: MODELS.research, maxTokens: 16000, system: `You are the ${TITLES.md}. ${RULES}`,
     messages: [{ role: 'user', content: `The investor (Reece) has asked the MD and FD for a 3, 6 and 12-month investor plan covering sales, costs and marketing. Write the email body now; it goes to him as written, from both of you.
 Facts: ${PLAN_FACTS}
 ${history}
