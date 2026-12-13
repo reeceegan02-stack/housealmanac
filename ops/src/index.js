@@ -31,7 +31,11 @@ export default {
       }
 
       // Privacy-safe status snapshot for the maintenance agents (rebuilt every 30 min by the cron).
-      if (p === '/status.json') return json(await cachedStatus(env));
+      if (p === '/status.json') { // cached snapshot, plus the investor plan's live progress (no personal data: stage and sizes only)
+        const st = await cachedStatus(env);
+        try { st.investor_plan_live = JSON.parse(await kvGet(env, 'investor_plan_status') || 'null'); } catch { /* none */ }
+        return json(st);
+      }
 
       // Public print/proof files (unguessable keys) for Prodigi and email links.
       if (p.startsWith('/f/')) {
