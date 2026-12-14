@@ -178,7 +178,7 @@ If this isn't for you, reply "no thanks" and I won't email again.`,
 export async function findProspects(env, area) {
   const known = (await env.DB.prepare(`SELECT domain FROM prospects WHERE domain IS NOT NULL`).all()).results.map(r => r.domain);
   const { text } = await claude(env, {
-    model: MODELS.research, maxTokens: 5000, tools: [webSearchTool(15)],
+    model: MODELS.research, maxTokens: 5000, tools: [webSearchTool(15)], cache: true,
     system: 'You research UK estate agents for business-to-business email outreach. Only report facts you found in search results. Never guess or construct an email address.',
     messages: [{ role: 'user', content: `Find up to 12 independent or small-chain residential sales estate agents with a branch in ${area}, UK.
 For each one find, from their own website or its search snippets:

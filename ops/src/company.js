@@ -509,7 +509,7 @@ async function runRole(env, role, { system, prompt, tools, model, maxTurns = 8, 
   const log = [];
   let final = '';
   for (let turn = 0; turn < maxTurns; turn++) {
-    const { text, data } = await claude(env, { model, maxTokens: model === MODELS.research ? 12000 : 8000, system, messages, tools: toolDefs });
+    const { text, data } = await claude(env, { model, maxTokens: model === MODELS.research ? 12000 : 8000, system, messages, tools: toolDefs, cache: true }); // cached: each turn re-reads the brief and history cheaply
     messages.push({ role: 'assistant', content: data.content });
     const calls = (data.content || []).filter(c => c.type === 'tool_use');
     if (!calls.length) { final = text; break; }

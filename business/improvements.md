@@ -36,6 +36,9 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-14 · Camp v2: constant testing through the Batch API (half price) with 1-hour prompt caching; quizzes, lessons and exams at four
+  difficulty levels; promotion only after an interview with Reece (pack + live chat page + Hire/Not yet). Prompt caching added to the team
+  loop, research and outreach. Claude prices corrected (Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50): the spend meter was overstating cost.
 - 2026-12-14 · Agent training camp live (ops/src/camp.js): 10 roles, 36 candidates, web-researched lessons, tests and scenarios, blind
   marking, notebooks and playbooks; class reviewer with talent emails and a monthly MD keep/swap recommendation (Reece decides).
   The live House Almanac roles now read their camp playbook, and the MD's brief says results or replacement. Paid separately by Reece.

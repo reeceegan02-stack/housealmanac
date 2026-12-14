@@ -57,7 +57,9 @@ export default {
       if (p === '/dashboard/data') { await ensureSchema(env); const d = await import('./dashboard.js'); return d.dashboardData(req, env); }
       // The agent training camp (camp.js): page and data behind the dashboard key; RBC OS reads a role's playbook with the same key.
       if (p === '/camp' || p === '/camp/') { const c = await import('./camp.js'); return new Response(c.campPageHtml(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
-      if (p === '/camp/data' || p === '/camp/playbook') {
+      const ivM = p.match(/^\/camp\/interview\/(\d+)(\/(data|ask|decide))?$/);
+      if (ivM && !ivM[3]) { const c = await import('./camp.js'); return new Response(c.interviewPageHtml(ivM[1]), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
+      if (p === '/camp/data' || p === '/camp/playbook' || ivM) {
         await ensureSchema(env);
         const d = await import('./dashboard.js'); const c = await import('./camp.js');
         // /camp/data: the dashboard key. /camp/playbook also takes its own read-only key (x-camp-key) so RBC OS needn't hold the dashboard key.
@@ -67,6 +69,14 @@ export default {
         const H = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
         if (diff) return new Response(JSON.stringify({ error: 'locked' }), { status: 403, headers: H });
         if (p === '/camp/data') return new Response(JSON.stringify(await c.campSnapshot(env, { full: true })), { headers: H });
+        if (ivM) {
+          const id = Number(ivM[1]);
+          if (ivM[3] === 'data') { const d = await c.interviewData(env, id); return new Response(JSON.stringify(d || { error: 'not found' }), { status: d ? 200 : 404, headers: H }); }
+          if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: H });
+          const body = await req.json().catch(() => ({}));
+          if (ivM[3] === 'ask') return new Response(JSON.stringify(await c.interviewAsk(env, id, body.q)), { headers: H });
+          return new Response(JSON.stringify({ result: await c.interviewDecide(env, id, body.decision === 'hire' ? 'hire' : 'not_yet', body.note || '') }), { headers: H });
+        }
         const pb = await c.campPlaybook(env, url.searchParams.get('track') || 'rbc', url.searchParams.get('role') || '');
         return new Response(JSON.stringify(pb || { error: 'unknown role', roles: Object.fromEntries(Object.entries(c.ROLES).map(([t, r]) => [t, Object.keys(r)])) }), { status: pb ? 200 : 404, headers: H });
       }

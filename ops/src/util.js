@@ -66,11 +66,20 @@ const SCHEMA = [
   // The agent training camp (14 Dec 2026, camp.js): candidates, lessons and marks.
   `CREATE TABLE IF NOT EXISTS camp_students (id TEXT PRIMARY KEY, track TEXT, role TEXT, name TEXT, approach TEXT, status TEXT, created_at TEXT, updated_at TEXT, lessons INTEGER DEFAULT 0, avg_score REAL, last_score INTEGER, notebook TEXT)`,
   `CREATE TABLE IF NOT EXISTS camp_lessons (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, track TEXT, role TEXT, kind TEXT, topic TEXT, sources_json TEXT, lesson TEXT, test_json TEXT, scenario TEXT, rubric TEXT, playbook_json TEXT, scores_json TEXT, cost_usd REAL)`,
-  `CREATE TABLE IF NOT EXISTS camp_results (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, lesson_id INTEGER, student_id TEXT, score INTEGER, test_score INTEGER, scenario_score INTEGER, feedback TEXT, answers_json TEXT)`,
+  `CREATE TABLE IF NOT EXISTS camp_results (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, lesson_id INTEGER, student_id TEXT, score INTEGER, test_score INTEGER, scenario_score INTEGER, feedback TEXT, answers_json TEXT, format TEXT, difficulty TEXT, weight REAL)`,
+  `CREATE TABLE IF NOT EXISTS camp_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, updated_at TEXT, track TEXT, role TEXT, format TEXT, difficulty TEXT, kind TEXT, area TEXT, stage TEXT, batch_id TEXT, tries INTEGER DEFAULT 0, lesson_id INTEGER, data_json TEXT, error TEXT)`,
+  `CREATE INDEX IF NOT EXISTS camp_jobs_stage ON camp_jobs (stage)`,
+  `CREATE TABLE IF NOT EXISTS camp_interviews (id INTEGER PRIMARY KEY AUTOINCREMENT, student_id TEXT, created_at TEXT, status TEXT, reason TEXT, why TEXT, pack_json TEXT, transcript_json TEXT, decided_at TEXT, note TEXT)`,
 ];
 
 // Additive changes to existing tables (each runs once; "duplicate column" errors are ignored).
 const MIGRATIONS = [
+  `ALTER TABLE camp_lessons ADD COLUMN format TEXT`,
+  `ALTER TABLE camp_lessons ADD COLUMN difficulty TEXT`,
+  `ALTER TABLE camp_lessons ADD COLUMN scenarios_json TEXT`,
+  `ALTER TABLE camp_results ADD COLUMN format TEXT`,
+  `ALTER TABLE camp_results ADD COLUMN difficulty TEXT`,
+  `ALTER TABLE camp_results ADD COLUMN weight REAL`,
   `ALTER TABLE investor_messages ADD COLUMN channel TEXT`,
   `ALTER TABLE prospects ADD COLUMN domain TEXT`,
   `ALTER TABLE prospects ADD COLUMN website TEXT`,
@@ -136,7 +145,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-14.camp';
+export const CODE_VERSION = '2026-12-14.camp2';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }

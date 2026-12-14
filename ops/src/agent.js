@@ -22,7 +22,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
 import { ROLES as COMPANY_ROLES, runCompanyRole, runInvestorPlan, runInvestorReplies } from './company.js';
-import { runCampLesson, runCampReview, runCampReplies } from './camp.js';
+import { runCampTick, runCampReview, runCampReplies } from './camp.js';
 
 // ---------- tools ----------
 const TOOLS = {
@@ -270,13 +270,16 @@ export class AgentWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
     const env = this.env;
     const which = event.payload?.agent;
+    if (which === 'camp_tick') { // the training camp's tick runs as several steps (poll, ingest chunks, plan and submit)
+      try { const r = await runCampTick(env, step); return { final: String(r.final).slice(0, 1500) }; }
+      catch (e) { await step.do('log error', async () => { await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) }); return true; }); throw e; }
+    }
     const res = await step.do(`run ${which}`, { retries: { limit: 1, delay: '5 minutes' }, timeout: '20 minutes' }, async () => {
       await ensureSchema(env);
       let r;
       try {
         r = which === 'investor_plan' ? await runInvestorPlan(env)
           : which === 'investor_reply' ? await runInvestorReplies(env)
-          : which === 'camp_lesson' ? await runCampLesson(env)
           : which === 'camp_review' ? await runCampReview(env)
           : which === 'camp_md_review' ? await runCampReview(env, { mdReview: true })
           : which === 'camp_reply' ? await runCampReplies(env)

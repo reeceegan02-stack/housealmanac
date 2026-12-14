@@ -59,6 +59,7 @@ ${SCHEMA}`;
     model: MODELS.research,
     system: SYSTEM,
     maxTokens: 6000,
+    cache: true, // the long system prompt is the same for every order and office preview (4 minutes apart): cached
     tools: [webSearchTool(ctx.searches || 10)],
     messages: [{ role: 'user', content: prompt }],
   };
@@ -188,7 +189,7 @@ ${TRIO_SCHEMA}`;
 }
 
 async function editionJson(env, prompt, searches, check) {
-  const base = { model: MODELS.research, system: SYSTEM_EDITIONS, maxTokens: 3000, tools: [webSearchTool(searches)], messages: [{ role: 'user', content: prompt }] };
+  const base = { model: MODELS.research, system: SYSTEM_EDITIONS, maxTokens: 3000, cache: true, tools: [webSearchTool(searches)], messages: [{ role: 'user', content: prompt }] };
   const { text, data } = await claude(env, base);
   try { return check(await parseJson(env, text)); } catch (e) {
     const { text: again } = await claude(env, { ...base, toolChoice: { type: 'none' },

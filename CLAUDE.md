@@ -207,7 +207,7 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   A restarted order reuses its saved research (data_json); set data_json to null first to force fresh research.
 - Claude API: Reece's Console org. Free $100 credit (29 Oct, to 24 Nov), $20 prepaid (bought 9 Nov), and another FREE $100 API credit granted
   21 Nov (expires 24 Dec; $0 invoice, not a purchase). Balance $151.79 on 23 Nov before the 24 Nov expiry. Auto-reload ON since 11 Dec (Reece turned it on: adds $60 when the balance falls to $10; AUTO_RELOAD=true in claude.js turns off the credit-reserve pause and low-credit warning; the $200 org monthly limit is the cap; log reload charges in the ledger from Console invoices).
-  ORG MONTHLY SPEND LIMIT raised from $75 to $200 on 23 Nov (Reece said yes; $68.21 used then, resets the 1st). If it's ever hit, every API
+  ORG MONTHLY SPEND LIMIT raised from $75 to $200 on 23 Nov (Reece said yes; $68.21 used then, resets the 1st), then to $1,200 on 14 Dec for the training camp ($87.32 used then). If it's ever hit, every API
   call fails (orders, inbox, outreach) until the 1st. Changing it charges nothing (credit is prepaid) but is an account setting: Reece's yes.
   ~$0.30 per order. The worker estimates usage (kv claude_usd_*) and emails hello@ when under ~$5 is left; top-ups need Reece's yes.
   Burn on 18 Nov: ~$6 per weekday, mostly agent office previews. Once only $6 of prepaid is left, outreach and pitches pause automatically
@@ -263,26 +263,34 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   Investor plan on request: Reece asked 13 Dec for a 3/6/12-month plan from the MD and FD. company.js INVESTOR_PLAN_REQUEST (a timestamp)
   makes the cron run runInvestorPlan once: the FD files the numbers (KV investor_plan_fd), the MD emails the plan (email_investor kind
   investor_plan). For a new request, set a new timestamp and deploy.
-- **Agent training camp (14 Dec 2026, `ops/src/camp.js`; Reece: "a camp which runs 24/7 training agents from online teaching ...
-  a class reviewer ... highlight to me any special talent").** Tracks: House Almanac md/fd/sales/marketing/website/ops and RBC OS
-  pa/monthend/compliance/growth. 36 candidates (3 per role with different approaches, plus HA's incumbents, status live). Each lesson
-  (Workflow agent camp_lesson, cron every 30 min within budget): the teacher researches one topic online (web search: courses, books,
-  podcasts, interviews, articles; kinds course/case/world/apply in rotation), writes a lesson with sources, a 5-question test and a
-  scenario with rubric, and 2-4 playbook rules; every candidate studies and answers; the teacher marks blind (test /50 + scenario /50,
-  feedback, a notebook lesson). D1 camp_students / camp_lessons / camp_results; KV camp_playbook_<track>_<role>. HA's live roles read
-  their playbook every day (company.js runRole → campBrief), plus a promoted candidate's approach and notebook (KV camp_live_ha_<role>).
-  The MD's brief carries the accountability rule (Reece 14 Dec: "if he doesn't bring results in we will swap him out").
-  Class reviewer (camp_review, 20:00+ UTC daily): league, code-computed standouts (5+ marks, avg 80+, 8+ above their class), emails
-  "Training camp: ..." to hello@ → Reece's Gmail at most once a week for talent; MD review on the first working day (camp_md_review,
-  09:00+ UTC) recommends keep/swap. **Reece decides** (his answer 14 Dec): his reply to a "Training camp:" email goes to investor_messages
-  channel 'camp' → camp_reply (class reviewer; tools promote / set_camp_cap / pause_camp only on verified mail).
-  **Money: Reece pays for it separately, NOT the £2,000** (not in business/ledger.csv). Metered as KV camp_usd_m_/camp_usd_d_ (claude.js
-  meter 'camp'; House Almanac stays claude_usd_m_). It only uses the headroom under the shared org limit (KV claude_org_limit_usd, default
-  200) after House Almanac's reservation (FD plan claude_month_usd_max or projected month, whichever is higher) and $10 safety, capped by
-  KV camp_month_cap_usd (default 100), spread evenly over the days left. At the $200 limit that is about $40/month (~5 lessons a day).
-  If Reece raises the org limit, set KV claude_org_limit_usd to match and the camp scales up. Pause: KV camp_paused=true.
-  Page: /camp (same key as the dashboard, #k=); data /camp/data. RBC OS reads a role: GET /camp/playbook?track=rbc&role=pa with header
-  x-camp-key = first 32 hex of HMAC-SHA256(ADMIN_KEY, 'house-almanac-camp-playbook-v1') (never commit it). status.json `camp`.
+- **Agent training camp (14 Dec 2026, `ops/src/camp.js`).** Reece: "a camp which runs 24/7 training agents from online teaching ... a class
+  reviewer ... highlight to me any special talent"; then "constant tests ... short tests and long tests and harder and easier ... before they
+  get promoted they will have to do an interview with me"; budget "maybe a £1k a month"; "optimising everything so we don't need as many credits".
+  Tracks: House Almanac md/fd/sales/marketing/website/ops and RBC OS pa/monthend/compliance/growth; 36 candidates (3 per role with different
+  approaches, plus HA's incumbents, status live). **Constant batched testing**: cron starts Workflow agent `camp_tick` every 30 min (runs as
+  steps: poll batches → ingest results 80 jobs per step → plan and submit). Jobs (D1 camp_jobs) move teach → answer → mark → done through the
+  **Message Batches API (half price)** with **1-hour prompt caching** (paper cached once, read by every student and the marker). Formats rotate
+  quiz (Haiku writes 5 quick questions from earlier lessons; Sonnet students; Haiku marks) / lesson (web research: courses, books, podcasts,
+  interviews; 5 questions + scenario) / exam (deeper research; 10 questions + 2 scenarios); difficulty easy/medium/hard/expert. Blind
+  marking /100; rating = weighted mean of the last 15 (weight = format × difficulty). D1 camp_lessons / camp_results / camp_students; KV
+  camp_playbook_<track>_<role>; HA live roles read their playbook daily (company.js runRole → campBrief). D1 query budget: ~1,000 per
+  invocation, so reads are bulk and writes use DB.batch (max ~340 per step in tests).
+  **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
+  1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
+  day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)
+  → email "Training camp: interview <name> ..." with a link to /camp/interview/<id> (live chat with the candidate, Hire / Not yet buttons;
+  D1 camp_interviews). Reply "hire"/"not yet" also works (camp_reply, verified mail only). Not yet → back to class, 14-day cooldown, his
+  note goes in their notebook. Monthly MD review (first working day, 09:00+ UTC) recommends keep/swap; a swap opens an interview.
+  The MD's brief: in charge, results or replacement (Reece 14 Dec).
+  **Money: Reece pays separately, NOT the £2,000.** Claude org monthly limit raised to **$1,200** on 14 Dec in the Console (Reece: "1200").
+  Camp cap KV camp_month_cap_usd default $1,260 (£1k); it only uses the room under the org limit after House Almanac's reservation (FD plan
+  claude_month_usd_max or projected month, whichever is higher) and a 10% safety margin: about $930/month at $1,200. Spread per day and per
+  tick; average cost per format learned (KV camp_cost_avg_*). Meter: KV camp_usd_m_/camp_usd_d_ (House Almanac stays claude_usd_m_).
+  **Prices corrected 14 Dec** in claude.js: Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50 per MTok (were $3/$15 and $1/$5, so spend was
+  overestimated); cache reads 0.05x on Sonnet 5.5. Prompt caching (claude() `cache`) is on for the team loop, research and outreach.
+  If the org limit changes, set KV claude_org_limit_usd. Pause: KV camp_paused=true. Page /camp (dashboard key, #k=); /camp/data;
+  RBC OS: GET /camp/playbook?track=rbc&role=pa with x-camp-key = first 32 hex of HMAC-SHA256(ADMIN_KEY, 'house-almanac-camp-playbook-v1')
+  (never commit it). status.json `camp`.
 - **Older in-worker agents** (`ops/src/agent.js`): the daily ops agent and weekly growth agent are no longer scheduled (the team replaced
   them, 13 Dec); the improvement reviewer still runs every evening as R&D:
   - Daily ops agent 07:00 UTC: reads the snapshot; can restart stuck orders, pause/resume outreach (kv agent_outreach_paused),
