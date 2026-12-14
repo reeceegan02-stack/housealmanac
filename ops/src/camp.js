@@ -428,6 +428,7 @@ export async function ingestChunk(env, batchId, url, offset, size) {
   let usd = 0; const costByFormat = {};
   const stmts = [];
   for (const job of jobs) {
+   try {
     const items = byJob[job.id];
     const data = JSON.parse(job.data_json || '{}');
     let cost = 0;
@@ -457,7 +458,9 @@ export async function ingestChunk(env, batchId, url, offset, size) {
     } else if (job.stage === 'answering') {
       for (const it of items.filter(i => i.kind === 'a')) {
         const a = toolInput(it.msg, 'submit_answers');
-        if (a?.answers?.length) data.answers[it.sid] = { answers: a.answers.map(x => cut(x, 3000)), scenarios: (a.scenarios || []).map(x => cut(x, 5000)) };
+        const list = (v) => (Array.isArray(v) ? v : v == null ? [] : typeof v === 'object' ? Object.values(v) : [v]).map(x => cut(typeof x === 'string' ? x : JSON.stringify(x), 5000));
+        const answers = list(a?.answers);
+        if (answers.length) data.answers[it.sid] = { answers: answers.map(x => cut(x, 3000)), scenarios: list(a.scenarios) };
         else data.answer_tries[it.sid] = (data.answer_tries[it.sid] || 0) + 1;
       }
       const waiting = (data.students || []).filter(sid => !data.answers[sid] && (data.answer_tries[sid] || 0) < 2);
@@ -471,6 +474,9 @@ export async function ingestChunk(env, batchId, url, offset, size) {
     stmts.push(env.DB.prepare(`UPDATE camp_jobs SET stage = ?, lesson_id = ?, tries = ?, batch_id = NULL, error = coalesce(?, error), data_json = ?, updated_at = ? WHERE id = ?`)
       .bind(stage, lessonId, tries, error, JSON.stringify(data).slice(0, 200000), now(), job.id));
     out.moved++;
+   } catch (e) {
+    stmts.push(env.DB.prepare(`UPDATE camp_jobs SET stage = 'failed', batch_id = NULL, error = ?, updated_at = ? WHERE id = ?`).bind(String(e).slice(0, 300), now(), job.id));
+   }
   }
   for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
   await addCampUsd(env, usd);
@@ -486,7 +492,7 @@ async function recordMarks(env, job, data, marks) {
   const L = await lessonOf(env, job.lesson_id);
   const f = FORMATS[job.format], R = ROLES[job.track][job.role];
   const weight = f.weight * DIFFICULTY[job.difficulty].w;
-  const byLetter = Object.fromEntries(marks.map(m => [String(m.candidate).trim().toUpperCase().slice(0, 1), m]));
+  const byLetter = Object.fromEntries((Array.isArray(marks) ? marks : []).map(m => [String(m?.candidate || '').replace(/^\s*candidate\s*/i, '').trim().toUpperCase().slice(0, 1), m]));
   const sids = Object.keys(data.letters || {});
   const students = Object.fromEntries((await env.DB.prepare(`SELECT id, name, notebook FROM camp_students WHERE id IN (${sids.map(() => '?').join(',')})`).bind(...sids).all()).results.map(s => [s.id, s]));
   const scores = [], stmts = [];
