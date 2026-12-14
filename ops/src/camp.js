@@ -197,16 +197,19 @@ Write a five-question test (judgement and numbers, not trivia) with model answer
   // 2. Every student studies it and sits the test.
   const students = (await env.DB.prepare(`SELECT * FROM camp_students WHERE track = ? AND role = ? AND status IN ('active', 'live') ORDER BY id`).bind(track, role).all()).results;
   const paper = `LESSON: ${lesson.topic}\n${lesson.lesson}\n\nTEST (answer all five):\n${test.map((q, i) => `${i + 1}. ${q.q}`).join('\n')}\n\nSCENARIO:\n${lesson.scenario}`;
-  const answers = await Promise.all(students.map(async s => {
+  const sit = async (s) => {
     try {
       const a = await callTool(env, {
         model: MODELS.research, maxTokens: 6000, tools: [ANSWER_TOOL],
         system: `You are ${s.name}, a candidate ${R.title} in training for ${TRACKS[track]}. ${context.split('\nWhere the business')[0]}\nYour approach: ${s.approach}\nYour notebook (lessons from earlier marks): ${cut(s.notebook, 3000) || 'empty'}`,
         messages: [{ role: 'user', content: `${paper}\n\nStudy the lesson, answer every question and work through the scenario your way. Be concrete and use numbers where they help; don't invent facts. Hand in with submit_answers.` }],
       }, 'submit_answers');
-      return a?.answers ? { s, a } : { s, a: null };
+      return a?.answers ? { s, a } : { s, a: null, err: 'no answers handed in' };
     } catch (e) { return { s, a: null, err: String(e).slice(0, 200) }; }
-  }));
+  };
+  const answers = await Promise.all(students.map(sit));
+  // Anyone who didn't hand in (an API hiccup with four at once, or no tool call) sits it again, one at a time.
+  for (let i = 0; i < answers.length; i++) if (!answers[i].a) { const again = await sit(answers[i].s); if (again.a) answers[i] = again; else answers[i].err = again.err; }
 
   // 3. Blind marking.
   const sat = answers.filter(x => x.a);
@@ -240,7 +243,7 @@ Write a five-question test (judgement and numbers, not trivia) with model answer
   await kvSet(env, `camp_playbook_${track}_${role}`, pb);
   const cost = Math.round((num(await kvGet(env, `camp_usd_m_${month()}`)) - t0) * 100) / 100;
   await env.DB.prepare(`UPDATE camp_lessons SET cost_usd = ?, scores_json = ? WHERE id = ?`).bind(cost, JSON.stringify(scores), lessonId).run();
-  await logEvent(env, null, 'camp_lesson', { track, role, kind, topic: cut(lesson.topic, 120), scores, cost_usd: cost, missing: answers.filter(x => !x.a).map(x => x.s.id) });
+  await logEvent(env, null, 'camp_lesson', { track, role, kind, topic: cut(lesson.topic, 120), scores, cost_usd: cost, missing: answers.filter(x => !x.a).map(x => `${x.s.id}: ${x.err || '?'}`) });
   return { final: `Lesson ${lessonId} (${track} ${role}, ${kind}): ${cut(lesson.topic, 100)}. ${scores.map(s => `${s.name} ${s.score}`).join(', ')}. Cost $${cost}.`, log: [] };
 }
 
