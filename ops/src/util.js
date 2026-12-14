@@ -55,6 +55,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ledger (line INTEGER PRIMARY KEY, date TEXT, type TEXT, supplier TEXT, description TEXT, amount_gbp REAL, notes TEXT)`,
   `CREATE TABLE IF NOT EXISTS etsy_listing_stats (day TEXT, listing_id TEXT, title TEXT, views INTEGER, favourites INTEGER, price REAL, PRIMARY KEY (day, listing_id))`,
   `CREATE TABLE IF NOT EXISTS page_views (day TEXT, path TEXT, n INTEGER, PRIMARY KEY (day, path))`,
+  // Clicks on buy buttons (14 Dec 2026, action #4): page and target only, cookieless like page_views. target is stripe-<link>, order, order-digital, gift…
+  `CREATE TABLE IF NOT EXISTS site_clicks (day TEXT, page TEXT, target TEXT, n INTEGER, PRIMARY KEY (day, page, target))`,
   `CREATE TABLE IF NOT EXISTS ad_conversions (session_id TEXT PRIMARY KEY, gclid TEXT, at TEXT, value_pence INTEGER, kind TEXT, uploaded_at TEXT, upload_error TEXT)`,
   // The company team (13 Dec 2026, company.js): actions the MD assigns, and alerts/customer escalations the team handles instead of Reece.
   `CREATE TABLE IF NOT EXISTS company_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, owner TEXT, title TEXT, detail TEXT, due TEXT, status TEXT, updated_at TEXT, result TEXT, created_by TEXT)`,

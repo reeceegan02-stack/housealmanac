@@ -57,7 +57,16 @@ export async function recordHit(req, env) {
   if (req.method !== 'POST') return new Response(null, { status: 204, headers: cors });
   const origin = req.headers.get('origin') || '';
   if (!/^https:\/\/(www\.)?housealmanac\.co\.uk$/.test(origin) || BOT.test(req.headers.get('user-agent') || '')) return new Response(null, { status: 204, headers: cors });
-  let path = (await req.text()).slice(0, 120).split(/[?#]/)[0] || '/';
+  const body = (await req.text()).slice(0, 160);
+  // A buy-button click (site/ads.js): "click:<page>><target>", counted per day, page and target (no visitor data).
+  if (body.startsWith('click:')) {
+    const [pg, tg] = body.slice(6).split('>');
+    const page = (/^\/[a-z0-9\/._-]*$/i.test(pg || '') ? pg.replace(/\.html$/, '').replace(/\/index$/, '/') : '/other').slice(0, 60) || '/';
+    const target = /^[a-z0-9-]{1,40}$/.test(tg || '') ? tg : 'other';
+    await env.DB.prepare(`INSERT INTO site_clicks (day, page, target, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, page, target) DO UPDATE SET n = n + 1`).bind(day(), page, target).run();
+    return new Response(null, { status: 204, headers: cors });
+  }
+  let path = body.slice(0, 120).split(/[?#]/)[0] || '/';
   if (!/^\/[a-z0-9\/._-]*$/i.test(path)) path = '/other';
   path = path.replace(/\.html$/, '').replace(/\/index$/, '/') || '/';
   await env.DB.prepare(`INSERT INTO page_views (day, path, n) VALUES (?, ?, 1) ON CONFLICT(day, path) DO UPDATE SET n = n + 1`).bind(day(), path).run();

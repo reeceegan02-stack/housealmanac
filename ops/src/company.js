@@ -89,7 +89,12 @@ export async function scorecard(env) {
 
   // Website
   const views7 = await one(`SELECT coalesce(sum(n), 0) n FROM page_views WHERE day >= ?`, s7.slice(0, 10));
-  const checkouts7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout' AND at >= ?`, s7);
+  // Checkouts started = order-form checkouts (buy_checkout) + clicks on a Stripe payment link (framed, unframed, vouchers, agent):
+  // the payment links go straight to Stripe, so before 14 Dec (action #4) they were never counted.
+  const formCheckouts7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout' AND at >= ?`, s7);
+  const clicks7 = await all(`SELECT page, target, sum(n) n FROM site_clicks WHERE day >= ? GROUP BY page, target ORDER BY n DESC LIMIT 12`, s7.slice(0, 10)).catch(() => []);
+  const stripeClicks7 = clicks7.filter(c => String(c.target).startsWith('stripe-')).reduce((t, c) => t + (c.n || 0), 0);
+  const checkouts7 = { n: (formCheckouts7.n || 0) + stripeClicks7 };
   const checkoutErr7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout_error' AND at >= ?`, s7);
   const webPaid7 = await one(`SELECT count(*) n FROM orders WHERE ${paidWhere} AND source NOT IN ('etsy', 'voucher') AND created_at >= ?`, s7);
   const topPages = await all(`SELECT path, sum(n) views FROM page_views WHERE day >= ? GROUP BY path ORDER BY views DESC LIMIT 6`, s7.slice(0, 10));
@@ -124,7 +129,7 @@ export async function scorecard(env) {
     },
     marketing: { google_ads: ads, etsy_views_7d: etsyViews7, etsy_favourites_7d: etsyFavs7, etsy_orders_30d: etsyOrders30.n || 0, etsy_listings: etsyNow.length,
       etsy_ads_note: 'Etsy Ads spend and clicks are only visible in Shop Manager (browser); budget US$10/day to 31 Dec' },
-    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, checkout_errors_7d: checkoutErr7.n || 0, web_orders_7d: webPaid7.n || 0, top_pages_7d: topPages },
+    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0, web_orders_7d: webPaid7.n || 0, top_pages_7d: topPages },
     ops: { stuck_over_3h: stuck.n || 0, needs_attention: attention.n || 0, escalations_to_reece_7d: escal7.n || 0, agent_errors_7d: agentErr7.n || 0,
       other_errors_7d: errors7.n || 0, proof_check_failures_7d: qaFail7.n || 0,
       alerts_open: alertsOpen.n || 0, alerts_open_over_24h: alertsOpen.old || 0, customers_waiting: alertsOpen.customers || 0 },
@@ -185,6 +190,27 @@ async function openAlerts(env, kind) {
 }
 
 // ---------- actions: who does what by when ----------
+// Action #13 (14 Dec): the engaged agencies (positive statuses), with how far each has got, for the Head of Sales and the FD.
+// PRIVATE: it holds agency names. Each gets a reference (E1, E2…) for reports, which end up in the public status issue.
+export async function engagedAgencies(env) {
+  const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
+  const rows = await q(`SELECT email, agency, area, status, variant, last_contact, followup_due, notes FROM prospects
+    WHERE status IN (${POSITIVE.map(() => '?').join(',')}) ORDER BY rowid LIMIT 15`, ...POSITIVE);
+  const out = [];
+  for (const [i, p] of rows.entries()) {
+    const first = await env.DB.prepare(`SELECT min(at) at, count(*) n FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') = ?`).bind(p.email).first();
+    const replies = await q(`SELECT at, json_extract(detail, '$.intent') intent FROM events WHERE kind = 'agent_mail' AND json_extract(detail, '$.agency') = ? ORDER BY id DESC LIMIT 5`, p.agency || '');
+    const orders = await q(`SELECT id, source, status, product, created_at FROM orders WHERE email = ? AND source LIKE 'agent%' ORDER BY created_at DESC LIMIT 5`, p.email);
+    out.push({ ref: `E${i + 1}`, agency: p.agency, town: p.area, status: p.status, variant: p.variant || null,
+      first_emailed: first?.at ? first.at.slice(0, 10) : null, our_emails: first?.n || 0, last_contact: p.last_contact ? String(p.last_contact).slice(0, 10) : null,
+      follow_up_due: p.followup_due ? String(p.followup_due).slice(0, 10) : null,
+      replies: replies.map(r => ({ at: String(r.at).slice(0, 10), intent: r.intent })),
+      prints: orders.map(o => ({ order: o.id, kind: o.source, status: o.status, product: o.product, at: String(o.created_at || '').slice(0, 10) })),
+      notes: String(p.notes || '').slice(0, 200) });
+  }
+  return out;
+}
+
 async function openActions(env, owner) {
   const rows = (await env.DB.prepare(`SELECT id, created_at, owner, title, detail, due, status, updated_at, result, created_by FROM company_actions
     WHERE status IN ('open', 'in_progress', 'blocked') ${owner ? 'AND owner = ?' : ''} ORDER BY due, id LIMIT 60`).bind(...(owner ? [owner] : [])).all()).results;
@@ -544,10 +570,12 @@ FD's budget plan: ${JSON.stringify(plan)}`;
   const finish = `Then work your open actions (update_action for each one you progressed, finished or are blocked on), and finish with submit_report: rag against your targets, what you changed, what's next, and exactly what you need from the MD.`;
 
   if (role === 'sales') {
+    const engagedList = await engagedAgencies(env).catch(() => []);
     return runRole(env, role, { model: MODELS.fast, tools: ['set_outreach_volume', 'update_action', 'request_rd', 'submit_report'],
       system: `You are the ${TITLES.sales}. ${RULES}`,
       prompt: `${head}
 Your numbers: ${JSON.stringify(card.sales)}
+The engaged agencies, with variant, dates, replies and the prints made for them (PRIVATE: in reports, actions and requests refer to them only by ref, e.g. "E2", never by name or town): ${JSON.stringify(engagedList).slice(0, 7000)}
 ${common}
 Your job: get estate agencies replying and paying. Check emails went out every weekday (weekdays_without_outreach_7d must be 0; if not, say why and what fixes it). Read the email test (versions A/B/C; don't call a winner before 100 first emails per version unless one is clearly harmful). Adjust daily volume within the FD's cap if replies or bounces justify it. If an email, follow-up or offer should change, ask R&D with the exact change and the number it should move.
 ${finish}` });
@@ -592,6 +620,7 @@ ${finish}` });
 Finance numbers: ${JSON.stringify(card.finance)}
 Cost drivers: agency outreach about $0.50 of Claude credit per new agency; orders about $0.30 each; the team's daily checks about $0.60 a day. Google Ads is capped at £${ADS_CAP_GBP} in total to 23 Dec; Etsy Ads is US$10/day to 31 Dec (about £8/day at most). Free unframed agency samples £21.66 each (6 left). Claude credit tops itself up by $60 when low (auto-reload), so the limit that matters is the $200 Claude monthly spend limit: above it every call fails, including customer orders, until the 1st.
 Sales so far: ${JSON.stringify({ paid_orders: card.finance.paid_orders, revenue_gbp: card.finance.revenue_gbp, agencies_engaged: card.sales.agencies_engaged_total, paying_agencies: card.sales.paying_agencies })}
+Engaged agencies by ref (same refs as Sales uses): ${JSON.stringify((await engagedAgencies(env).catch(() => [])).map(({ agency, town, notes, ...rest }) => rest)).slice(0, 4000)}
 ${common}
 Your job: keep the company inside the £2,000 and the Claude limit while giving the team the most it can usefully spend. Set the budget plan (set_budget_plan) every day: the most new agencies a weekday the Claude money allows for the rest of the month (keep at least $30 of the $200 for orders and the inbox), and planned spend by channel. Forecast when the £2,000 runs out at this burn. If the company will need more than the £2,000, say so plainly in your report with the amount and date; the MD decides whether to ask the investor. Flag spend that isn't earning its keep.
 ${finish}` });

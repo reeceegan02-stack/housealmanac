@@ -243,7 +243,15 @@ Submit the review with the submit_review tool.` }],
   const call = (data?.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_review');
   // The model sometimes rejects the forced tool call and answers in text (7-12 Dec): parse it, and if that fails keep the text.
   let r = call?.input;
-  if (!r) { try { r = await parseJson(env, text); } catch { r = { summary: String(text || '').slice(0, 1500), findings: [] }; } }
+  // Action #12 (14 Dec): when the review doesn't come back through the tool, record why (stop reason, length, block types),
+  // so a failure can be diagnosed from the events table instead of guessed. This is a warning, not an agent_error.
+  const diag = { stop_reason: data?.stop_reason || null, text_chars: String(text || '').length, blocks: (data?.content || []).map(c => c.type).slice(0, 12), output_tokens: data?.usage?.output_tokens ?? null };
+  if (!r) {
+    await logEvent(env, null, 'agent_warning', { agent: 'improve', problem: 'no submit_review call', ...diag });
+    try { r = await parseJson(env, text); } catch { r = { summary: String(text || '').slice(0, 1500), findings: [] }; }
+  } else if (!(r.findings || []).length) {
+    await logEvent(env, null, 'agent_warning', { agent: 'improve', problem: 'review has no findings', ...diag });
+  }
   const s = (x, n) => scrub(x, n);
   const clean = {
     at: new Date().toISOString(),

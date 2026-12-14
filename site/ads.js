@@ -3,6 +3,28 @@
 (function () {
   // Cookieless page-view count for our own dashboard: which page and which day only (no cookie, no IP, no identifier).
   try { if (navigator.sendBeacon) navigator.sendBeacon('https://housealmanac-ops.reeceegan02.workers.dev/hit', location.pathname); } catch (e) {}
+  // Buy-button clicks, counted the same way (which page, which button, which day; nothing about the visitor). Stripe payment
+  // links leave the site at once, so this is the only way to count a checkout started from them.
+  var LINKS = { '4gM14p7UJfBSffW9512wU00': 'stripe-framed', '00waEZ1wlblC5Fm3KH2wU01': 'stripe-unframed', '28EcN74IxdtKebS2GD2wU03': 'stripe-gift-framed',
+    '6oUdRb0shfBSffW1Cz2wU04': 'stripe-gift-unframed', '00w14pgrf75m1p62GD2wU02': 'stripe-agent' };
+  function target(href) {
+    var m = href.match(/^https:\/\/buy\.stripe\.com\/([A-Za-z0-9]+)/);
+    if (m) return LINKS[m[1]] || 'stripe-other';
+    var u; try { u = new URL(href, location.href); } catch (e) { return null; }
+    if (u.origin !== location.origin) return null;
+    var p = u.pathname.replace(/\.html$/, '');
+    if (p === '/order') return /(^|[?&])f=digital/.test(u.search) || u.hash === '#digital' ? 'order-digital' : 'order';
+    if (p === '/gift') return 'gift';
+    if (p === '/redeem') return 'redeem';
+    return null;
+  }
+  document.addEventListener('click', function (e) {
+    try {
+      var a = e.target && e.target.closest && e.target.closest('a[href]'); if (!a) return;
+      var t = target(a.href); if (!t || !navigator.sendBeacon) return;
+      navigator.sendBeacon('https://housealmanac-ops.reeceegan02.workers.dev/hit', 'click:' + location.pathname + '>' + t);
+    } catch (x) {}
+  }, true);
   var AW = 'AW-18582430154';
   window.dataLayer = window.dataLayer || [];
   function gtag() { dataLayer.push(arguments); }

@@ -55,7 +55,7 @@ export async function buildStatus(env) {
       stuck_over_3h: (await q(`SELECT id, source, status, updated_at FROM orders WHERE status IN ('new','researching','revising') AND updated_at < ?`,
         new Date(Date.now() - 3 * 3600e3).toISOString())),
     },
-    problems_7d: (await q(`SELECT at, order_id, kind, detail FROM events WHERE at >= ? AND kind NOT LIKE 'stripe_redirects%' AND (kind LIKE '%error%' OR kind LIKE '%fail%' OR kind IN ('alert','escalated','bounce','email_skipped_duplicate','stripe_reconciled','voucher_pdf_failed','voucher_flow_error','voucher_redeem_error','voucher_emailed_by_cron')) ORDER BY id DESC LIMIT 40`, since7))
+    problems_7d: (await q(`SELECT at, order_id, kind, detail FROM events WHERE at >= ? AND kind NOT LIKE 'stripe_redirects%' AND (kind LIKE '%error%' OR kind LIKE '%fail%' OR kind IN ('agent_warning','alert','escalated','bounce','email_skipped_duplicate','stripe_reconciled','voucher_pdf_failed','voucher_flow_error','voucher_redeem_error','voucher_emailed_by_cron')) ORDER BY id DESC LIMIT 40`, since7))
       .map(e => ({ at: e.at, order: e.order_id, kind: e.kind, detail: scrub(e.detail) })),
     qa_7d: (await q(`SELECT at, order_id, detail FROM events WHERE kind = 'qa' AND at >= ? ORDER BY id DESC LIMIT 20`, since7)).map(e => {
       let d = {}; try { d = JSON.parse(e.detail); } catch {}

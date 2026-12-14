@@ -70,7 +70,7 @@ input.code{font-size:20px;letter-spacing:.12em;text-transform:uppercase;font-wei
     </div>
   </fieldset>
 
-  <fieldset>
+  <fieldset id="digital">
     <legend>2. How would you like it?</legend>
     <div class="pick" id="formats"></div>
     <div id="frameRow" hidden><label for="frame">Frame colour</label>
@@ -124,16 +124,19 @@ input.code{font-size:20px;letter-spacing:.12em;text-transform:uppercase;font-wei
   var OPS = 'https://housealmanac-ops.reeceegan02.workers.dev';
   // Shown until the live list loads (and if it can't): the formats on sale and their prices.
   var FORMATS = { framed: { label: 'Framed A3, ready to hang', pence: 8900, framed: true, physical: true }, unframed: { label: 'Unframed A3 print', pence: 3900, physical: true }, digital: { label: 'Digital file to print yourself', pence: 1900 } };
-  var NOTES = { framed: 'Classic wooden frame, free UK delivery in 3–5 working days after you approve your proof.', unframed: 'Heavyweight 308gsm cotton art paper, posted rolled in a sturdy tube. Free UK delivery.', 'framed-a2': 'Large (42 × 59.4 cm) in a classic wooden frame. Free UK delivery.', 'unframed-a2': 'Large (42 × 59.4 cm) on heavyweight art paper, posted rolled. Free UK delivery.', digital: 'A print-ready A3 image by email, usually within a few hours. Nothing is posted.' };
+  var NOTES = { framed: 'Classic wooden frame, free UK delivery in 3–5 working days after you approve your proof.', unframed: 'Heavyweight 308gsm cotton art paper, posted rolled in a sturdy tube. Free UK delivery.', 'framed-a2': 'Large (42 × 59.4 cm) in a classic wooden frame. Free UK delivery.', 'unframed-a2': 'Large (42 × 59.4 cm) on heavyweight art paper, posted rolled. Free UK delivery.', digital: 'A print-ready A3 image by email, usually within a few hours. Print it at A3 or A2 in a print shop, or at A4 at home. Nothing is posted.' };
   var $ = function (id) { return document.getElementById(id); };
   var f = $('f'), err = $('err'), go = $('go');
   var q = {}; try { new URLSearchParams(location.search).forEach(function (v, k) { q[k] = v; }); } catch (e) {}
   function val(name) { var r = f.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : ''; }
   function gbp(p) { return '£' + (p % 100 ? (p / 100).toFixed(2) : p / 100); }
   function drawFormats(keep) {
-    var box = $('formats'), chosen = keep || val('format') || q.f || 'framed'; if (!FORMATS[chosen]) chosen = Object.keys(FORMATS)[0];
+    var box = $('formats'), chosen = keep || val('format') || q.f || (location.hash === '#digital' ? 'digital' : 'framed'); if (!FORMATS[chosen]) chosen = Object.keys(FORMATS)[0];
     box.textContent = '';
-    Object.keys(FORMATS).forEach(function (k) {
+    // From the Christmas posting cut-off to Christmas Day the digital file is the one that still arrives in time: list it first.
+    var keys = Object.keys(FORMATS), n = new Date();
+    if (n > new Date('2026-12-10T00:00:00Z') && n < new Date('2026-12-26T00:00:00Z') && FORMATS.digital) keys = ['digital'].concat(keys.filter(function (k) { return k !== 'digital'; }));
+    keys.forEach(function (k) {
       var F = FORMATS[k], l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('span'), sm = document.createElement('small'), a = document.createElement('span');
       i.type = 'radio'; i.name = 'format'; i.value = k; i.checked = k === chosen;
       s.textContent = F.label.replace(', black classic frame', ', ready to hang').replace(', classic frame', ''); sm.textContent = NOTES[k] || ''; s.appendChild(sm);
