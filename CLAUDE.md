@@ -243,6 +243,8 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   first; a session that ships one writes "action #N" in its Log line in business/improvements.md and syncDoneFromLog closes it.
   Browser jobs (owner browser) are done by the scheduled task "House Almanac browser jobs" when the laptop and Chrome are on; they too
   write "action #N" in the Log. Claude spend per calendar month is tracked in KV claude_usd_m_YYYY-MM (the $200 org limit).
+  Sales gets the engaged agencies by ref (E1…; engagedAgencies(), private), the FD the same without names (14 Dec).
+  Checkouts started (website) = order-form checkouts + clicks on Stripe payment links (site/ads.js beacon → D1 site_clicks, 14 Dec).
   Dashboard: "The team" section shows targets vs actuals, today's reports and open actions. status.json `company` is the scrubbed version.
   **Investor format (Reece, 13 Dec 18:23): slides, not long emails.** "I want some visual slides maybe 4-5 ... what has happened, these are
   the changes, then 3/6/12 months outcomes, then risks/rewards/good/bad ... We are dealing with SENIOR employees. High level stuff should be

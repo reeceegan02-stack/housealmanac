@@ -36,6 +36,24 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-14 · action #4 · Buy clicks counted: the Stripe payment links (framed, unframed, vouchers, agent) leave the site at once,
+  so checkouts_started only ever counted the order form. site/ads.js now beacons clicks on Stripe links, /order and /gift (page,
+  button, day; no visitor data) into D1 site_clicks; website.checkouts_started_7d = form checkouts + Stripe link clicks, and
+  buy_clicks_7d breaks it down by page and button. No separate Stripe link is needed for the £19 file: the order form makes its own
+  Stripe Checkout, so /order?f=digital (or /order#digital) is the direct route; until Christmas /order lists the digital file first,
+  and its note says how to print it (A3/A2 in a print shop, A4 at home). Not added: "Valid 90 days" (the link doesn't expire) and
+  "instant" (it takes a few hours). Evidence: 98 views, 0 checkouts started, 0 errors in 7 days. Watch: checkouts_started_7d >= 2.
+- 2026-12-14 · action #12 · Agent errors: both repeating causes were fixed on 13 Dec (empty replies retried with up-front thinking
+  off; the investor plan rewritten and sent as a deck at 19:00; the review ran at 19:02). Added diagnostics: the nightly review logs
+  agent_warning (stop reason, length, block types, output tokens) when it answers without its tool or with no findings (the 13 Dec
+  report had none), shown in problems_7d. The 9 old errors age out of the 7-day count by 20 Dec. Watch: agent_errors_7d, new ones only.
+- 2026-12-14 · action #13 · Engaged agencies for Sales: company.js engagedAgencies() gives the Head of Sales each engaged agency
+  (status, email version, first emailed, our emails, replies, prints made, follow-up date) with a ref E1, E2… for reports (names stay
+  private); the FD gets the same list without names or towns. Watch: Sales' ranked list on 16 Dec. Sales still has no tool to email an
+  agency personally; follow-ups remain the automatic sequence.
+- 2026-12-14 (code session) · Also found: the zero first-email days 8-11 Dec were the Claude credit reserve (outreach runs logged
+  credit_paused, target 0) until the 11 Dec top-up; 8 Dec has no run logged at all. Today's run started 11 of the 15 set, with
+  140 found agencies still unverified. Left for Thursday: zero-send alert and the Christmas wording in agency emails.
 - 2026-12-13 · Reece can reply to any investor email (or email hello@ from his Gmail) and the MD and FD answer in the same thread within
   minutes; they act on instructions only when the email is verified as his. Every deck now says "just reply".
 - 2026-12-13 · Investor emails are now a five-slide deck (Reece: too long, wants high-level slides, not the workings): ops/src/deck-html.js,
