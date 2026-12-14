@@ -55,6 +55,21 @@ export default {
       // Reece's private dashboard: the page is static; its data needs the key from his secret link (see dashboard.js).
       if (p === '/dashboard' || p === '/dashboard/') { const d = await import('./dashboard.js'); return d.dashboardPage(); }
       if (p === '/dashboard/data') { await ensureSchema(env); const d = await import('./dashboard.js'); return d.dashboardData(req, env); }
+      // The agent training camp (camp.js): page and data behind the dashboard key; RBC OS reads a role's playbook with the same key.
+      if (p === '/camp' || p === '/camp/') { const c = await import('./camp.js'); return new Response(c.campPageHtml(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
+      if (p === '/camp/data' || p === '/camp/playbook') {
+        await ensureSchema(env);
+        const d = await import('./dashboard.js'); const c = await import('./camp.js');
+        // /camp/data: the dashboard key. /camp/playbook also takes its own read-only key (x-camp-key) so RBC OS needn't hold the dashboard key.
+        const eq = (g, w) => { if (!w || !g || g.length !== w.length) return false; let x = 0; for (let i = 0; i < w.length; i++) x |= g.charCodeAt(i) ^ w.charCodeAt(i); return x === 0; };
+        const ok = eq(req.headers.get('x-dash-key') || '', await d.dashKey(env)) || (p === '/camp/playbook' && eq(req.headers.get('x-camp-key') || '', await c.playbookKey(env)));
+        const diff = !ok;
+        const H = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+        if (diff) return new Response(JSON.stringify({ error: 'locked' }), { status: 403, headers: H });
+        if (p === '/camp/data') return new Response(JSON.stringify(await c.campSnapshot(env, { full: true })), { headers: H });
+        const pb = await c.campPlaybook(env, url.searchParams.get('track') || 'rbc', url.searchParams.get('role') || '');
+        return new Response(JSON.stringify(pb || { error: 'unknown role', roles: Object.fromEntries(Object.entries(c.ROLES).map(([t, r]) => [t, Object.keys(r)])) }), { status: pb ? 200 : 404, headers: H });
+      }
       // Google Ads monitor (a script inside the Ads account loads its code here, reports stats, picks up commands).
       // Agent unframed option: stable link in emails → fresh Stripe Checkout.
       const payM = p.match(/^\/pay\/(HA-[A-Z0-9]{4,12})\/(unframed|framed)$/);

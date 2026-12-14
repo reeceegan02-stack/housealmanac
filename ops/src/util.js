@@ -62,11 +62,16 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS company_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, owner TEXT, title TEXT, detail TEXT, due TEXT, status TEXT, updated_at TEXT, result TEXT, created_by TEXT)`,
   `CREATE TABLE IF NOT EXISTS company_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, kind TEXT, from_email TEXT, subject TEXT, body TEXT, order_id TEXT, suggestion TEXT, status TEXT, handled_at TEXT, handled_by TEXT, reply TEXT)`,
   // Reece writing to the MD/FD (13 Dec 2026: replies to investor emails, or any email from his Gmail): answered by the MD with the FD.
-  `CREATE TABLE IF NOT EXISTS investor_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, from_email TEXT, subject TEXT, body TEXT, message_id TEXT, verified INTEGER, status TEXT, tries INTEGER DEFAULT 0, replied_at TEXT, reply TEXT)`,
+  `CREATE TABLE IF NOT EXISTS investor_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, from_email TEXT, subject TEXT, body TEXT, message_id TEXT, verified INTEGER, status TEXT, tries INTEGER DEFAULT 0, replied_at TEXT, reply TEXT, channel TEXT)`,
+  // The agent training camp (14 Dec 2026, camp.js): candidates, lessons and marks.
+  `CREATE TABLE IF NOT EXISTS camp_students (id TEXT PRIMARY KEY, track TEXT, role TEXT, name TEXT, approach TEXT, status TEXT, created_at TEXT, updated_at TEXT, lessons INTEGER DEFAULT 0, avg_score REAL, last_score INTEGER, notebook TEXT)`,
+  `CREATE TABLE IF NOT EXISTS camp_lessons (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, track TEXT, role TEXT, kind TEXT, topic TEXT, sources_json TEXT, lesson TEXT, test_json TEXT, scenario TEXT, rubric TEXT, playbook_json TEXT, scores_json TEXT, cost_usd REAL)`,
+  `CREATE TABLE IF NOT EXISTS camp_results (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, lesson_id INTEGER, student_id TEXT, score INTEGER, test_score INTEGER, scenario_score INTEGER, feedback TEXT, answers_json TEXT)`,
 ];
 
 // Additive changes to existing tables (each runs once; "duplicate column" errors are ignored).
 const MIGRATIONS = [
+  `ALTER TABLE investor_messages ADD COLUMN channel TEXT`,
   `ALTER TABLE prospects ADD COLUMN domain TEXT`,
   `ALTER TABLE prospects ADD COLUMN website TEXT`,
   `ALTER TABLE prospects ADD COLUMN created_at TEXT`,
@@ -131,7 +136,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-13.4';
+export const CODE_VERSION = '2026-12-14.camp';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }

@@ -34,7 +34,7 @@ export async function handleInbound(message, env, ctx) {
     const toUs = (mail.to || []).some(a => String(a.address || '').toLowerCase() === BRAND.from);
     // Since 13 Dec 2026 Reece is an investor: only the MD's investor emails reach him. Every other alert (ACTION NEEDED,
     // decisions) goes to the team's queue, where the Head of Operations and the MD deal with it (company.js).
-    if (toUs && /^((re|fwd?):\s*)*House Almanac investor:/i.test(subject)) await forward(); // the MD's emails and its replies to Reece
+    if (toUs && /^((re|fwd?):\s*)*(House Almanac investor|Training camp):/i.test(subject)) await forward(); // the MD's and the training camp's emails to Reece
     else if (toUs) await env.DB.prepare(`INSERT INTO company_alerts (at, kind, from_email, subject, body, status) VALUES (?, 'system', ?, ?, ?, 'open')`)
       .bind(now(), from, subject.slice(0, 300), String(mail.text || htmlToText(mail.html || '')).slice(0, 6000)).run();
     await logEvent(env, null, 'inbox_own', { subject, forwarded });
@@ -86,7 +86,7 @@ async function handleExternal(env, message, mail, from, subject, forward, wasFor
   // 0b. Reece writing to the MD and FD: a reply to an investor email, or anything else from his Gmail. The answer goes back to
   // hello@ with an investor subject, so it reaches only his Gmail (never the sender of this email).
   const fromOwner = env.FORWARD_TO && from === env.FORWARD_TO.toLowerCase();
-  if (fromOwner || /House Almanac investor:/i.test(subject)) {
+  if (fromOwner || /House Almanac investor:|Training camp:/i.test(subject)) {
     return handleInvestorMail(env, message, mail, { from, subject, fromOwner });
   }
 
@@ -575,12 +575,13 @@ async function handleInvestorMail(env, message, mail, { from, subject, fromOwner
   const today = now().slice(0, 10);
   const n = await env.DB.prepare(`SELECT count(*) n FROM investor_messages WHERE at >= ?`).bind(today).first('n');
   if (n >= 20 || !body.trim()) { await logEvent(env, null, 'investor_mail_skipped', { subject, reason: n >= 20 ? 'daily cap' : 'empty' }); return; }
-  const r = await env.DB.prepare(`INSERT INTO investor_messages (at, from_email, subject, body, message_id, verified, status) VALUES (?, ?, ?, ?, ?, ?, 'open')`)
-    .bind(now(), from, subject.slice(0, 300), body, String(mail.messageId || '').slice(0, 300), verified).run();
+  const channel = /Training camp:/i.test(subject) ? 'camp' : null; // replies to the training camp go to its class reviewer, not the MD
+  const r = await env.DB.prepare(`INSERT INTO investor_messages (at, from_email, subject, body, message_id, verified, status, channel) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)`)
+    .bind(now(), from, subject.slice(0, 300), body, String(mail.messageId || '').slice(0, 300), verified, channel).run();
   const id = r.meta?.last_row_id;
   await logEvent(env, null, 'investor_mail', { id, verified, owner: !!fromOwner, auth: (message.headers.get('arc-authentication-results') || message.headers.get('authentication-results') || 'none').slice(0, 300) });
   const { startAgent } = await import('./agent.js');
-  await startAgent(env, 'investor_reply', String(id));
+  await startAgent(env, channel === 'camp' ? 'camp_reply' : 'investor_reply', String(id));
 }
 
 function stripQuoted(t) {

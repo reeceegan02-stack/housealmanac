@@ -17,6 +17,7 @@
 // into the investor pack's spend list, for his yes.
 import { claude, MODELS, AUTO_RELOAD, parseJson } from './claude.js';
 import { DECK_SCHEMA, cleanDeck, money } from './deck-html.js';
+import { campBrief } from './camp.js';
 import { kvGet, kvSet, logEvent, BRAND } from './util.js';
 import { buildStatus, scrub } from './status.js';
 import { adsDetailForAgent, queueNegatives, adsAdminCommand, ADS_CAP_GBP } from './ads.js';
@@ -502,6 +503,7 @@ async function addAction(env, { owner, title, detail, due, by }) {
 // its final text is kept as the report, so a run always leaves a record.
 async function runRole(env, role, { system, prompt, tools, model, maxTurns = 8, ctxExtra = {} }) {
   const ctx = { role, ...ctxExtra };
+  system = `${system}${await campBrief(env, role)}`; // the training camp: playbook, a promoted candidate's approach, the MD's accountability
   const messages = [{ role: 'user', content: prompt }];
   const toolDefs = tools.map(t => TOOLS[t].def);
   const log = [];
@@ -836,7 +838,7 @@ ${mdBefore ? `\nThe plan email you sent earlier (keep the same numbers and direc
 // and replies in the same thread. Nothing here can spend money.
 const cut = (x, n) => String(x ?? '').slice(0, n);
 export async function runInvestorReplies(env) {
-  const open = (await env.DB.prepare(`SELECT * FROM investor_messages WHERE status = 'open' AND tries < 3 ORDER BY id LIMIT 3`).all()).results;
+  const open = (await env.DB.prepare(`SELECT * FROM investor_messages WHERE status = 'open' AND tries < 3 AND coalesce(channel, '') != 'camp' ORDER BY id LIMIT 3`).all()).results;
   const done = [];
   for (const m of open) {
     await env.DB.prepare(`UPDATE investor_messages SET tries = tries + 1 WHERE id = ?`).bind(m.id).run();
@@ -879,7 +881,7 @@ Facts: ${PLAN_FACTS}`,
 
 // Catch-up: a message the inbox couldn't hand over, or whose run failed, is retried (3 tries in all).
 export async function investorRepliesCron(env, d, startAgent) {
-  const m = await env.DB.prepare(`SELECT id, tries FROM investor_messages WHERE status = 'open' AND tries < 3 AND at < ? ORDER BY id LIMIT 1`).bind(new Date(d.getTime() - 10 * 60e3).toISOString()).first().catch(() => null);
+  const m = await env.DB.prepare(`SELECT id, tries FROM investor_messages WHERE status = 'open' AND tries < 3 AND coalesce(channel, '') != 'camp' AND at < ? ORDER BY id LIMIT 1`).bind(new Date(d.getTime() - 10 * 60e3).toISOString()).first().catch(() => null);
   if (!m) return null;
   return startAgent(env, 'investor_reply', `${m.id}-t${m.tries}-${d.toISOString().slice(11, 16).replace(':', '')}`);
 }

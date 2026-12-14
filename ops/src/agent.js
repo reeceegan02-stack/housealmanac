@@ -22,6 +22,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
 import { ROLES as COMPANY_ROLES, runCompanyRole, runInvestorPlan, runInvestorReplies } from './company.js';
+import { runCampLesson, runCampReview, runCampReplies } from './camp.js';
 
 // ---------- tools ----------
 const TOOLS = {
@@ -275,6 +276,10 @@ export class AgentWorkflow extends WorkflowEntrypoint {
       try {
         r = which === 'investor_plan' ? await runInvestorPlan(env)
           : which === 'investor_reply' ? await runInvestorReplies(env)
+          : which === 'camp_lesson' ? await runCampLesson(env)
+          : which === 'camp_review' ? await runCampReview(env)
+          : which === 'camp_md_review' ? await runCampReview(env, { mdReview: true })
+          : which === 'camp_reply' ? await runCampReplies(env)
           : COMPANY_ROLES.includes(which) ? await runCompanyRole(env, which)
           : which === 'growth' ? await growthAgent(env) : which === 'improve' ? await improveAgent(env) : await opsAgent(env);
       } catch (e) {

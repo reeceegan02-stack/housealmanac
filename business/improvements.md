@@ -36,6 +36,9 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-14 · Agent training camp live (ops/src/camp.js): 10 roles, 36 candidates, web-researched lessons, tests and scenarios, blind
+  marking, notebooks and playbooks; class reviewer with talent emails and a monthly MD keep/swap recommendation (Reece decides).
+  The live House Almanac roles now read their camp playbook, and the MD's brief says results or replacement. Paid separately by Reece.
 - 2026-12-14 · action #7 · Etsy Ads PAUSED (MD decision; Reece said go ahead). Numbers before the pause: last 30 days 3,134 views, 62 clicks,
   1 order (the refunded Belfast one), US$57.90 spend, ROAS 0.92; 1-14 Dec 2,776 views, 57 clicks, 0 orders, US$54.90; Etsy Ads cost £46.33
   (incl. VAT) for clicks 3-13 Dec, now in the ledger. Titles/tags checked (see action 14). NOT added: the voucher/£19-file line pointing Etsy

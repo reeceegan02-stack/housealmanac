@@ -75,6 +75,7 @@ export async function buildStatus(env) {
       queue: await q(`SELECT kind, status, count(*) n FROM outbox_queue GROUP BY kind, status`).catch(() => []) },
     agents: (await q(`SELECT at, kind, detail FROM events WHERE kind IN ('agent_ops','agent_growth','agent_improve','agent_error','agent_md','agent_fd','agent_sales','agent_marketing','agent_website') ORDER BY id DESC LIMIT 6`))
       .map(e => { let d = {}; try { d = JSON.parse(e.detail); } catch {} return { at: e.at, agent: e.kind, note: scrub(d.final, 400), actions: (d.actions || []).map(a => a.tool) }; }),
+    camp: await import('./camp.js').then(c => c.campSnapshot(env)).catch(e => ({ error: e.message })), // the agent training camp (no names of people: candidate names are fictional)
     company: await companySnapshot(env).catch(e => ({ error: e.message })), // the team: targets vs actuals, reports, open actions (scrubbed); R&D and browser jobs are owner rd/browser
     improvement: JSON.parse(await kvGet(env, 'improve_report') || 'null'), // weekly review (already scrubbed); the Monday code session works from it
     vouchers: await q(`SELECT product, status, count(*) n FROM vouchers WHERE session_id NOT LIKE 'test-%' GROUP BY product, status`).catch(() => []),

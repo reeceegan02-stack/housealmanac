@@ -10,7 +10,9 @@ export const PROMO_ENDS = '2026-11-24'; // free credit covers usage until then
 export const AUTO_RELOAD = true;
 export const PREPAID_USD = 174;         // $20 bought 9 Nov + free $100 (21 Nov, to 24 Dec) + about $60 bought 11 Dec (Reece: £50; counted low in case of fees), less ~$6 the estimate undercounts
 
-async function trackUsage(env, model, u = {}) {
+// meter 'camp' (the training camp, 14 Dec 2026): Reece pays for it separately, so it is counted apart from House Almanac's
+// claude_usd_m (camp_usd_m / camp_usd_d) but still in the credit estimate. Both count towards the one org monthly limit.
+async function trackUsage(env, model, u = {}, meter) {
   try {
     const [pin, pout] = PRICE[model] || [3, 15];
     const usd = ((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0)) * pin / 1e6 + (u.cache_read_input_tokens || 0) * pin * 0.1 / 1e6
@@ -18,8 +20,9 @@ async function trackUsage(env, model, u = {}) {
     const key = new Date().toISOString().slice(0, 10) >= PROMO_ENDS ? 'claude_usd_paid' : 'claude_usd_promo';
     const prev = Number(await kvGet(env, key) || 0);
     await kvSet(env, key, String(prev + usd));
-    const mk = `claude_usd_m_${new Date().toISOString().slice(0, 7)}`; // per calendar month, for the $200 monthly limit (FD watches it)
-    await kvSet(env, mk, String(Number(await kvGet(env, mk) || 0) + usd));
+    const day = new Date().toISOString().slice(0, 10);
+    const keys = meter === 'camp' ? [`camp_usd_m_${day.slice(0, 7)}`, `camp_usd_d_${day}`] : [`claude_usd_m_${day.slice(0, 7)}`]; // per calendar month (FD watches House Almanac's)
+    for (const mk of keys) await kvSet(env, mk, String(Number(await kvGet(env, mk) || 0) + usd));
   } catch (e) { /* never block on tracking */ }
 }
 
@@ -34,7 +37,7 @@ export const MODELS = {
 // piece of writing could spend the whole budget thinking and return no text (the investor plan and the nightly review did).
 // thinking: optional {type: 'between_tools'} (Sonnet 5.5: no up-front thinking) or {type: 'adaptive'}; effort: optional output_config.effort.
 // If a reply comes back empty because it hit max_tokens, it is retried once with up-front thinking off and medium effort.
-export async function claude(env, { model = MODELS.research, system, messages, maxTokens = 4000, tools, toolChoice, temperature, thinking, effort, _continues = 0, _emptyRetry = 0 }) {
+export async function claude(env, { model = MODELS.research, system, messages, maxTokens = 4000, tools, toolChoice, temperature, thinking, effort, meter, _continues = 0, _emptyRetry = 0 }) {
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not set');
   const body = { model, max_tokens: maxTokens, messages };
   if (thinking) body.thinking = thinking;
@@ -56,12 +59,12 @@ export async function claude(env, { model = MODELS.research, system, messages, m
     });
     if (r.ok) {
       const data = await r.json();
-      await trackUsage(env, model, data.usage);
+      await trackUsage(env, model, data.usage, meter);
       // Long web-search turns can pause; continue them (up to 3 times) and merge the parts, so the
       // answer (which may span the pause) is complete.
       if (data.stop_reason === 'pause_turn' && _continues < 3) {
         const cont = await claude(env, {
-          model, system, maxTokens, tools, toolChoice, temperature, thinking, effort, _emptyRetry,
+          model, system, maxTokens, tools, toolChoice, temperature, thinking, effort, meter, _emptyRetry,
           messages: [...messages, { role: 'assistant', content: data.content }],
           _continues: _continues + 1,
         });
@@ -73,7 +76,7 @@ export async function claude(env, { model = MODELS.research, system, messages, m
       if (data.stop_reason === 'max_tokens' && !text.trim() && !usedTool && !_emptyRetry) {
         const noThink = model === MODELS.research ? { type: 'between_tools' } : { type: 'disabled' };
         try {
-          return await claude(env, { model, system, messages, maxTokens, tools, toolChoice, temperature, thinking: noThink, effort: 'medium', _emptyRetry: 1 });
+          return await claude(env, { model, system, messages, maxTokens, tools, toolChoice, temperature, thinking: noThink, effort: 'medium', meter, _emptyRetry: 1 });
         } catch (e) {
           return { text, data }; // the retry failed: give back what we had, as before
         }
@@ -113,10 +116,10 @@ export const webSearchTool = (maxUses = 8) => ({
 });
 
 // Parse a model's JSON reply; if it's malformed (e.g. a stray double quote), have a fast model repair it.
-export async function parseJson(env, text) {
+export async function parseJson(env, text, meter) {
   try { return extractJson(text); } catch (e) {
     const { text: fixed } = await claude(env, {
-      model: MODELS.fast, maxTokens: 6000,
+      model: MODELS.fast, maxTokens: 6000, meter,
       messages: [{ role: 'user', content: `This should be one JSON object but it is not valid JSON (${e.message}). Fix only the syntax (escape or replace stray double quotes inside strings, add missing commas). Don't change any wording. Return only the JSON.\n\n${text}` }],
     });
     return extractJson(fixed);
