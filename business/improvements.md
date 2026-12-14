@@ -36,6 +36,14 @@ Format: name · change · metric that judges it · started · judge on (date or 
    by listing each week; improve the title and first photo of the weakest listings (free; new listings cost $0.20 and need Reece).
 
 ## Log (newest first)
+- 2026-12-14 · action #7 · Etsy Ads PAUSED (MD decision; Reece said go ahead). Numbers before the pause: last 30 days 3,134 views, 62 clicks,
+  1 order (the refunded Belfast one), US$57.90 spend, ROAS 0.92; 1-14 Dec 2,776 views, 57 clicks, 0 orders, US$54.90; Etsy Ads cost £46.33
+  (incl. VAT) for clicks 3-13 Dec, now in the ledger. Titles/tags checked (see action 14). NOT added: the voucher/£19-file line pointing Etsy
+  buyers to housealmanac.co.uk, because Etsy's rules forbid steering buyers off Etsy to buy (risks the shop). Also logged Google Ads to 14 Dec:
+  net £204.72 in total, campaign paused, £0.42 unbilled.
+- 2026-12-14 · action #14 · Etsy titles and tags: all 9 already used 13 tags with the gift terms asked for. Removed "Christmas" from 2 titles and
+  the outdated "Order by 9 December" block from all 9 descriptions; swapped 3 Christmas tags and 1 weak tag (history of my house, house
+  history print, parents anniversary). Old and new wording in marketing/etsy_listing.md.
 - 2026-12-14 · action #4 · Buy clicks counted: the Stripe payment links (framed, unframed, vouchers, agent) leave the site at once,
   so checkouts_started only ever counted the order form. site/ads.js now beacons clicks on Stripe links, /order and /gift (page,
   button, day; no visitor data) into D1 site_clicks; website.checkouts_started_7d = form checkouts + Stripe link clicks, and

@@ -20,7 +20,18 @@ Older single-box wording, kept for reference — instructions shown to buyer:
 Character limit: 400.
 
 **Processing time:** 3–5 working days (proof within 2 working days, then 2–3 days to print). Delivery 1–3 days.
-**Christmas:** order by 9 December for UK Christmas delivery (proof must be approved by 11 Dec).
+**Christmas:** the 9 December print date has passed. On 14 Dec the "CHRISTMAS / Order by 9 December…" block was taken out of all 9 live
+descriptions, "Christmas" out of 2 titles, and Christmas tags swapped (see "14 Dec 2026 changes" below).
+
+**14 Dec 2026 changes (MD actions 7 and 14; Reece: "whatever the MD has in his plan"):**
+- 4613244307 original: title now "Personalised House History Print, Housewarming Gift for a New Home, Old Map of Your Street Then and Now,
+  New Home Present, Framed A3" (was "…, Christmas Gift for a New Home, …, Housewarming Present, Framed A3"); tag "christmas new home" → "history of my house".
+- 4620095899 parents: title now "Gift for Parents, History of Their Family Home Print, Old Map of Their Street, Personalised Keepsake for Mum
+  and Dad, Framed or Unframed A3" (was "Christmas Gift for Parents, …"); first line "a Christmas gift for parents…" → "a gift for parents…";
+  tags "xmas gift parents" → "house history print", "christmas map gift" → "parents anniversary".
+- 4620103394 first home: tag "keys gift" → "history of my house".
+- All 9 already used 13 tags incl. housewarming gift / new home gift / house history print / where we met map / where you grew up, so no other tag changes.
+- Not done: a line sending Etsy buyers to housealmanac.co.uk for vouchers or the £19 file. Etsy's rules forbid steering buyers off Etsy to buy (fee avoidance; risks the shop).
 
 **13 tags (≤20 chars each)**
 house history print
