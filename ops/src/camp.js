@@ -1164,14 +1164,17 @@ export async function fillSeats(env, maxRoles = 6) {
     const R = ROLES[track][role];
     const leaders = mine.filter(s => s.status !== 'retired' && s.avg_score != null).sort((a, c) => c.avg_score - a.avg_score).slice(0, 2);
     const gone = mine.filter(s => s.status === 'retired').slice(-3);
-    const r = await callTool(env, { model: MODELS.fast, maxTokens: 2000, tools: [CANDIDATES_TOOL],
+    let r = null;
+    try { r = await callTool(env, { model: MODELS.fast, maxTokens: 2000, tools: [CANDIDATES_TOOL],
       system: 'You design candidates for an agent training camp. Each candidate is an AI agent with a distinct, realistic way of doing the job (a philosophy a real professional might hold). Plain English.',
       messages: [{ role: 'user', content: `Role: ${R.title} (${TRACKS[track]}). ${ctxFor(track)}
 Topics: ${R.topics.join('; ')}. Skills: ${R.skills.map(x => x[1]).join(', ')}.
 Current class: ${JSON.stringify(mine.filter(s => s.status !== 'retired').map(s => ({ name: s.name, approach: s.approach, rating: s.avg_score })))}
 ${leaders.length ? `Doing best: ${leaders.map(s => `${s.name} (${s.avg_score}): ${s.approach}`).join(' | ')}` : ''}
 ${gone.length ? `Retired for being weakest: ${gone.map(s => `${s.approach} (${s.retired_note || ''})`).join(' | ')}` : ''}
-Write ${need} new candidate${need > 1 ? 's' : ''}: each clearly different from everyone in the class${leaders.length ? ', borrowing what works for the leaders but with a twist of its own' : ''}, and avoiding what failed. Names must not be any of: ${[...names].slice(0, 300).join(', ')}.` }] }, 'submit_candidates');
+Write ${need} new candidate${need > 1 ? 's' : ''}: each clearly different from everyone in the class${leaders.length ? ', borrowing what works for the leaders but with a twist of its own' : ''}, and avoiding what failed. Names must not be any of: ${[...names].slice(0, 300).join(', ')}.` }] }, 'submit_candidates'); }
+    catch (e) { await logEvent(env, null, 'camp_error', { where: 'fillSeats', role, error: String(e).slice(0, 300) }); continue; }
+    if (!r?.candidates?.length) { await logEvent(env, null, 'camp_error', { where: 'fillSeats', role, error: 'no candidates came back' }); continue; }
     let n = Math.max(0, ...mine.map(s => Number(String(s.id).split('-').pop()) || 0)) + 1;
     for (const c of (r?.candidates || []).slice(0, need)) {
       let name = cut(String(c.name || '').trim().split(/\s+/)[0], 20) || `Candidate${n}`;
