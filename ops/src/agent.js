@@ -254,6 +254,9 @@ Submit the review with the submit_review tool.` }],
     await logEvent(env, null, 'agent_warning', { agent: 'improve', problem: 'review has no findings', ...diag });
   }
   const s = (x, n) => scrub(x, n);
+  // The model sometimes returns a list as a string or an object (14 Dec: "shipped" was a string and the run crashed).
+  const arr = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : typeof v === 'string' ? v.split(/\n+/).map(x => x.replace(/^[-*\d.\s]+/, '')).filter(Boolean) : typeof v === 'object' ? Object.values(v) : [v]);
+  r.shipped = arr(r.shipped); r.experiment_verdicts = arr(r.experiment_verdicts).filter(v => v && typeof v === 'object'); r.findings = arr(r.findings).filter(f => f && typeof f === 'object');
   const clean = {
     at: new Date().toISOString(),
     summary: s(r.summary, 400), funnel: s(r.funnel, 600),
