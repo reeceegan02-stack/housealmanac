@@ -849,6 +849,7 @@ async function compact(env, text, target, what) {
 // ---------- the class ----------
 export async function league(env) {
   await seedRoster(env);
+  await migrateToTeam(env); // once; anything that reads the class sees the one team
   const students = (await env.DB.prepare(`SELECT id, track, role, name, approach, status, lessons, avg_score, last_score, created_at FROM camp_students WHERE status != 'retired' ORDER BY track, role, id`).all()).results.filter(s => ROLES[s.track]?.[s.role]);
   const recent = (await env.DB.prepare(`SELECT student_id, score, coalesce(weight, 1) weight, coalesce(format, 'lesson') format, coalesce(difficulty, 'medium') difficulty, skills_json, coalesce(setting, 'home') setting FROM camp_results WHERE at >= ? ORDER BY id`).bind(new Date(Date.now() - 30 * 86400e3).toISOString()).all()).results;
   const by = {};
