@@ -85,6 +85,13 @@ const MIGRATIONS = [
   `ALTER TABLE camp_results ADD COLUMN setting TEXT`,
   `ALTER TABLE camp_lessons ADD COLUMN setting TEXT`,
   `ALTER TABLE camp_jobs ADD COLUMN setting TEXT`,
+  // Re-tests of missed questions, Reece's ratings, team simulations, weekly swaps (15 Dec 2026).
+  `CREATE TABLE IF NOT EXISTS camp_retests (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, student_id TEXT, track TEXT, role TEXT, lesson_id INTEGER, question TEXT, model_answer TEXT, skill TEXT, due_at TEXT, done INTEGER DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS camp_retests_student ON camp_retests (student_id, done)`,
+  `CREATE TABLE IF NOT EXISTS camp_ratings (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, result_id INTEGER, student_id TEXT, track TEXT, role TEXT, verdict TEXT, marker_score INTEGER, note TEXT)`,
+  `CREATE TABLE IF NOT EXISTS camp_sims (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, updated_at TEXT, setting TEXT, team_json TEXT, state_json TEXT, month INTEGER DEFAULT 0, stage TEXT, batch_id TEXT, tries INTEGER DEFAULT 0, result_json TEXT, error TEXT)`,
+  `ALTER TABLE camp_students ADD COLUMN retired_at TEXT`,
+  `ALTER TABLE camp_students ADD COLUMN retired_note TEXT`,
   `ALTER TABLE investor_messages ADD COLUMN channel TEXT`,
   `ALTER TABLE prospects ADD COLUMN domain TEXT`,
   `ALTER TABLE prospects ADD COLUMN website TEXT`,
@@ -150,7 +157,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-15.camp4';
+export const CODE_VERSION = '2026-12-15.camp5';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }

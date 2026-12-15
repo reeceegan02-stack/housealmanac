@@ -110,3 +110,4 @@ Format: name · change · metric that judges it · started · judge on (date or 
 - 2026-12-01 · Orders outside England and Wales are stopped at once with a ready-to-send buyer message (the first order was in
   Northern Ireland and stalled for a day). Watch: address problems per week.
 - 2026-12-15: Training camp: papers now set in any business (home, RBC-type clients, other UK businesses, a new business the candidate invents); five skill scores per role plus overall and an 'elsewhere' rating on /camp; interview bar needs proof it travels (Reece's request).
+- 2026-12-15: Training camp v5: Future team track (14 new roles), 5 trainees per class, real case studies, role-plays, personal drills on missed questions and weakest skill, honesty score, double marking with planted answers and a senior tie-break, best answers shared, Reece's rate-an-answer card, weekly swap of the weakest, weekly team simulations.

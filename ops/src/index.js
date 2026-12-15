@@ -59,7 +59,7 @@ export default {
       if (p === '/camp' || p === '/camp/') { const c = await import('./camp.js'); return new Response(c.campPageHtml(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
       const ivM = p.match(/^\/camp\/interview\/(\d+)(\/(data|ask|decide))?$/);
       if (ivM && !ivM[3]) { const c = await import('./camp.js'); return new Response(c.interviewPageHtml(ivM[1]), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
-      if (p === '/camp/data' || p === '/camp/playbook' || ivM) {
+      if (p === '/camp/data' || p === '/camp/playbook' || p === '/camp/rate' || ivM) {
         await ensureSchema(env);
         const d = await import('./dashboard.js'); const c = await import('./camp.js');
         // /camp/data: the dashboard key. /camp/playbook also takes its own read-only key (x-camp-key) so RBC OS needn't hold the dashboard key.
@@ -69,6 +69,11 @@ export default {
         const H = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
         if (diff) return new Response(JSON.stringify({ error: 'locked' }), { status: 403, headers: H });
         if (p === '/camp/data') return new Response(JSON.stringify(await c.campSnapshot(env, { full: true })), { headers: H });
+        // Reece rates an anonymous answer (good / ok / bad); the markers learn his taste from it.
+        if (p === '/camp/rate') {
+          if (req.method === 'POST') { const body = await req.json().catch(() => ({})); return new Response(JSON.stringify(await c.rateAnswer(env, Number(body.result_id), body.verdict, body.note || '')), { headers: H }); }
+          return new Response(JSON.stringify(await c.nextToRate(env) || { none: true }), { headers: H });
+        }
         if (ivM) {
           const id = Number(ivM[1]);
           if (ivM[3] === 'data') { const d = await c.interviewData(env, id); return new Response(JSON.stringify(d || { error: 'not found' }), { status: d ? 200 : 404, headers: H }); }

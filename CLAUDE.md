@@ -283,6 +283,21 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   ratings, home vs elsewhere. The /camp page shows overall + 5 skills + elsewhere, best in class highlighted. Interview bar also needs
   4+ tests outside their own business rated 80+ and no skill (3+ readings) under 70; the pack adds a new business they'd start.
   Actually running a real RBC client is not done from here: a hired RBC candidate reaches RBC OS through /camp/playbook.
+  **Camp v5 (Reece, 15 Dec 13:47: "lets do all of them other than the first one ... 5 in each group ... more groups ... target where we want
+  to go ... swap the weakest every week")**: TRACKS adds `future` ("Future team", FUTURE_CONTEXT) with 14 roles: deals (M&A and fundraising),
+  fpa, legal, rnd, content, crm, brand, amazon, bd, account, ai, data, hr, supply (24 roles in all). SEATS = 5 trainees per class (plus HA
+  incumbents); fillSeats (tick step, 6 classes per tick, Haiku) writes new candidates shaped by the leaders and avoiding what failed.
+  New formats: case (real company at a turning point; the rubric starts "WHAT ACTUALLY HAPPENED"), roleplay (3 replies each with a
+  hidden-brief character, Haiku plays it; lesson=situation, scenario=character, scenarios_json=[{opening}]), drill (one candidate: missed
+  questions from camp_retests, due after 6 days, max 6 open, expire 21 days, plus weakest skill; ~15% of spend). Answers carry confidence
+  1-5; markers score honesty (skills_json._honesty). Every 4th paper is double-marked (m + m2) with planted answers (__gold = model answers,
+  must score 70+; __junk = vague, must score under 35); a gap over 15 or a failed plant → senior examiner m3, final = median
+  (camp_marker_stats). Best answer (75+) per paper → KV camp_examples_<track>_<role> (last 5), shown to the class before each paper.
+  Reece's taste: /camp page "Rate an answer" (GET/POST /camp/rate, D1 camp_ratings) → KV camp_taste_<track>_<role> (last 4) in the
+  marker's prompt; agreement shown. Weekly swap (cron Monday 06:00+ UTC, weeklySwap): in each class the lowest-rated active trainee with
+  10+ days and 6+ marks is retired (status retired, KV camp_swaps). Team simulations (cron Wednesday 06:00+ UTC, startSims, D1 camp_sims):
+  3 teams of 4 (MD + FD/FP&A + sales/BD + marketing/content/Amazon) run a business for 6 simulated months against a game master; results
+  count as format 'sim' weight 2 (mean of member and team score). Idea 1 (shadowing the live roles) was declined by Reece.
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)

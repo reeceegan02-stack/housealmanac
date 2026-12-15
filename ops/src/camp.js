@@ -33,10 +33,13 @@ import { claude, MODELS, webSearchTool, parseJson, batchCreate, batchGet, batchR
 import { kvGet, kvSet, logEvent, BRAND, now, ensureSchema } from './util.js';
 import { sendMail } from './mail.js';
 
-export const TRACKS = { ha: 'House Almanac', rbc: 'RBC OS' };
+export const TRACKS = { ha: 'House Almanac', rbc: 'RBC OS', future: 'Future team' };
 
 const HA_CONTEXT = `House Almanac is a two-month-old UK online business selling personalised house-history map prints (£19 digital, £39 unframed A3, £89 framed A3, A2 sizes; a £75 completion gift for estate agents), sold through its own website, Etsy and cold email to estate agents. It is run by AI agents (MD, FD and heads of sales, marketing, website and operations) on a £2,000 budget from one investor; printing is outsourced (print on demand). England and Wales addresses only.`;
 const RBC_CONTEXT = `RBC (Refined Business Consulting) is a one-person UK fractional finance director practice serving a handful of SME clients (e-commerce, healthcare distribution, contracting and services) using QuickBooks, FreeAgent, Square and similar tools. RBC OS is its AI operating system: a PA reads and routes email and drafts replies in the founder's tone; doers prepare month-end work and management packs; compliance tracks VAT, payroll, HMRC and Companies House deadlines; growth finds new fractional clients. Payments and HMRC submissions always wait for the founder's approval.`;
+
+const FUTURE_CONTEXT = `The Future team is the bench of specialists Reece (the investor and owner) is building for where his businesses are going, not only where they are now: House Almanac (online personalised prints), RBC (a fractional finance director practice with SME clients), businesses he may buy (owner-managed UK SMEs, often product businesses on Amazon and their own websites) and new ventures he starts. Most work is done by AI agents with Reece approving money, legal commitments and anything public in his name.`;
+const CONTEXT = { ha: HA_CONTEXT, rbc: RBC_CONTEXT, future: FUTURE_CONTEXT };
 
 const WORLD = ['the UK economy now: interest rates, inflation, consumer spending and small-business conditions', 'AI and automation in small businesses: what works, what fails, and how to manage AI agents',
   'how great operators make decisions: lessons from founder interviews and business podcasts', 'UK small-business trends: why young companies survive or fail'];
@@ -56,6 +59,22 @@ export const ROLES = {
     compliance: { title: 'Compliance (VAT, payroll, HMRC, Companies House)', topics: ['UK VAT returns and Making Tax Digital', 'VAT schemes and edge cases', 'PAYE payroll, RTI and pension auto-enrolment', 'statutory payments (SSP, SMP, holiday pay)', 'Companies House filings and confirmation statements', 'corporation tax deadlines', 'penalties and how to avoid them', 'handling HMRC enquiries'] },
     growth: { title: 'New clients and LinkedIn', topics: ['positioning a fractional FD practice', 'LinkedIn content that wins clients', 'outbound to founders', 'discovery calls', 'proposals and pricing for fractional work', 'referral and partner channels', 'case studies and social proof', 'keeping and growing client accounts'] },
   },
+  future: {
+    deals: { title: 'M&A and fundraising', topics: ['finding owner-managed UK businesses to buy', 'valuing small businesses: SDE and EBITDA multiples', 'financial and commercial due diligence', 'deal structures: earn-outs, vendor finance, asset vs share purchase', 'raising money from angels, lenders and grants', 'negotiating with founders who are selling', 'the first 100 days after buying a business'] },
+    fpa: { title: 'FP&A and forecasting', topics: ['driver-based forecasting', 'three-statement models for SMEs', 'budgets and rolling forecasts', 'variance analysis that leads to action', 'scenario and sensitivity planning', 'pricing and margin analysis', 'board and investor reporting'] },
+    legal: { title: 'Legal and contracts (UK)', topics: ['commercial contracts and terms of business', 'consumer law for online sellers', 'employment law basics for small employers', 'trademarks, copyright and IP', 'UK GDPR and data protection', 'shareholder agreements and company law', 'disputes, late payment and debt recovery'] },
+    rnd: { title: 'R&D and new products', topics: ['finding product ideas customers will pay for', 'validating demand cheaply before building', 'MVPs and prototypes', 'pricing tests', 'roadmaps and prioritisation', 'R&D tax relief in the UK', 'killing projects that are not working'] },
+    content: { title: 'Social media and content', topics: ['organic TikTok, Instagram, YouTube and LinkedIn', 'short-form video that sells', 'creators and influencer partnerships', 'AI-generated content and virtual personas', 'community building', 'content calendars and batching', 'measuring content performance'] },
+    crm: { title: 'Email, CRM and retention', topics: ['lifecycle email flows', 'segmentation and personalisation', 'Klaviyo and HubSpot in practice', 'repeat purchase and subscriptions', 'reviews and referral programmes', 'email deliverability', 'customer lifetime value'] },
+    brand: { title: 'Brand and PR', topics: ['positioning and brand strategy', 'naming and visual identity briefs', 'PR pitching and press hooks', 'founder and company storytelling', 'reputation and crisis handling', 'brand partnerships and collaborations'] },
+    amazon: { title: 'Amazon and marketplaces', topics: ['Amazon listings and search ranking', 'Amazon PPC', 'FBA fees, stock and logistics', 'reviews, Vine and account health', 'Brand Registry and brand protection', 'Etsy, eBay and TikTok Shop', 'marketplace unit economics'] },
+    bd: { title: 'Partnerships and business development', topics: ['finding partner and referral channels', 'affiliate programmes', 'selling to wholesale and retail buyers', 'trade shows and events', 'negotiating partnership terms', 'managing a B2B pipeline'] },
+    account: { title: 'Account management and customer success', topics: ['onboarding new customers and clients', 'renewals, upsell and cross-sell', 'customer health scores and NPS', 'handling complaints and escalations', 'quarterly reviews with clients', 'reducing churn'] },
+    ai: { title: 'AI implementation', topics: ['mapping workflows worth automating', 'choosing AI tools and models', 'designing prompts and agents', 'guardrails and human approval', 'controlling AI costs', 'measuring the return on automation', 'change management when AI joins a team'] },
+    data: { title: 'Dashboards and data', topics: ['KPI design for SMEs', 'data models and a single source of truth', 'Power BI, Looker Studio and BigQuery', 'connecting QuickBooks, Xero, Shopify and Amazon data', 'data quality and reconciliation', 'dashboard visual design', 'automated refresh and alerting'] },
+    hr: { title: 'People and HR', topics: ['hiring well in a small business', 'employment contracts and policies', 'onboarding', 'performance management', 'pay, benefits and pensions', 'contractors and IR35', 'culture in small and remote teams'] },
+    supply: { title: 'Supply chain and sourcing', topics: ['finding manufacturers in the UK and abroad', 'samples and quality control', 'MOQs, lead times and negotiation', 'freight, import duty and customs', 'stock planning', 'landed cost and margin'] },
+  },
 };
 
 // Each role's five skills (Reece, 15 Dec: "5 point scores plus an overall ... see if some people are performing better in specific areas").
@@ -70,6 +89,20 @@ const SKILLS = {
   monthend: [['close', 'Close process'], ['accuracy', 'Reconciliations and accuracy'], ['packs', 'Management packs'], ['insight', 'KPIs and insight'], ['automation', 'Automation']],
   compliance: [['vat', 'VAT'], ['payroll', 'Payroll'], ['deadlines', 'Deadlines and filings'], ['technical', 'Technical edge cases'], ['risk', 'Risk and client comms']],
   growth: [['positioning', 'Positioning'], ['content', 'Content and LinkedIn'], ['outbound', 'Outbound'], ['proposals', 'Discovery and proposals'], ['accounts', 'Account growth']],
+  deals: [['sourcing', 'Deal sourcing'], ['valuation', 'Valuation'], ['diligence', 'Due diligence'], ['structuring', 'Deal structuring'], ['negotiation', 'Negotiation']],
+  fpa: [['modelling', 'Modelling'], ['forecasting', 'Forecasting'], ['variance', 'Variance analysis'], ['scenarios', 'Scenario planning'], ['storytelling', 'Reporting and story']],
+  legal: [['contracts', 'Contracts'], ['consumer', 'Consumer law'], ['employment', 'Employment law'], ['ipdata', 'IP and data protection'], ['risk', 'Risk judgement']],
+  rnd: [['discovery', 'Idea discovery'], ['validation', 'Validation'], ['design', 'Product design'], ['prioritising', 'Prioritising'], ['measuring', 'Measuring and killing']],
+  content: [['platforms', 'Platforms'], ['creative', 'Creative and video'], ['audience', 'Audience growth'], ['creators', 'Creators and partners'], ['analytics', 'Analytics']],
+  crm: [['lifecycle', 'Lifecycle flows'], ['segmentation', 'Segmentation'], ['copy', 'Copywriting'], ['deliverability', 'Deliverability'], ['retention', 'Retention and LTV']],
+  brand: [['positioning', 'Positioning'], ['identity', 'Identity'], ['pr', 'PR'], ['storytelling', 'Storytelling'], ['reputation', 'Reputation']],
+  amazon: [['listings', 'Listings and SEO'], ['ppc', 'PPC'], ['fba', 'FBA and stock'], ['reviews', 'Reviews and account health'], ['economics', 'Marketplace economics']],
+  bd: [['targeting', 'Targeting'], ['outreach', 'Outreach'], ['negotiation', 'Negotiation'], ['deals', 'Closing deals'], ['pipeline', 'Pipeline']],
+  account: [['onboarding', 'Onboarding'], ['relationships', 'Relationships'], ['upsell', 'Upsell'], ['retention', 'Retention'], ['issues', 'Complaints and issues']],
+  ai: [['discovery', 'Finding the work to automate'], ['design', 'Agent design'], ['build', 'Building'], ['guardrails', 'Guardrails'], ['roi', 'Cost and ROI']],
+  data: [['kpis', 'KPI design'], ['modelling', 'Data modelling'], ['tools', 'Tools'], ['visual', 'Visual design'], ['quality', 'Data quality']],
+  hr: [['hiring', 'Hiring'], ['policies', 'Contracts and policies'], ['performance', 'Performance'], ['pay', 'Pay and benefits'], ['culture', 'Culture']],
+  supply: [['sourcing', 'Sourcing'], ['quality', 'Quality control'], ['logistics', 'Freight and customs'], ['planning', 'Stock planning'], ['costs', 'Landed cost']],
 };
 for (const rs of Object.values(ROLES)) for (const [r, R] of Object.entries(rs)) R.skills = SKILLS[r];
 
@@ -82,15 +115,17 @@ const CLIENTS = ['a UK clothing brand and garment wholesaler (about £3m turnove
   'an Amazon-led pet-care brand (FBA, sponsored ads, stock imported from Asia)'];
 const OTHERS = ['an independent restaurant group with three sites', 'a B2B software start-up with ten staff', 'a small food manufacturer selling to supermarkets',
   'a plumbing and heating business', 'a dental or beauty clinic', 'a subscription-box brand', 'a recruitment agency', 'a holiday-let business with eight properties'];
-const SETTING_CYCLE = ['home', 'client', 'new', 'other', 'home', 'client', 'other', 'new', 'client'];
+const SETTING_CYCLE = ['home', 'client', 'new', 'other', 'home', 'client', 'other', 'new', 'client', 'home', 'other', 'new', 'client'];
 export function settingText(key, track) {
   const [k, i] = String(key || 'home').split(':');
   if (k === 'client') return `one of RBC's fractional-FD clients: ${CLIENTS[num(i) % CLIENTS.length]}. The candidate is put in to do this role for that client`;
   if (k === 'other') return `a different UK business: ${OTHERS[num(i) % OTHERS.length]}. The candidate is put in to do this role there`;
   if (k === 'new') return `a brand-new business the candidate must come up with themselves for Reece (the investor): £10,000-£50,000 to start, run by AI agents with him as investor, aiming for £1m a year in revenue. They propose the business and run this role in it`;
+  if (k === 'case') return 'a real company at a real turning point (the paper names it and gives only what was known at the time)';
+  if (track === 'future') return "one of Reece's own businesses (House Almanac, an online personalised-print business, or RBC, his fractional FD practice)";
   return `their own business, ${TRACKS[track]}`;
 }
-const settingLabel = (key) => ({ home: 'home', client: 'RBC client', other: 'other business', new: 'new business' }[String(key || 'home').split(':')[0]] || 'home');
+const settingLabel = (key) => ({ home: 'home', client: 'RBC client', other: 'other business', new: 'new business', case: 'real case', sim: 'team sim' }[String(key || 'home').split(':')[0]] || 'home');
 
 // The starting class. Names are fictional; approaches differ so the camp can show which way of doing the job works best.
 const C = (track, role, n, name, approach) => ({ id: `${track}-${role}-${n}`, track, role, name, approach });
@@ -138,6 +173,12 @@ export const FORMATS = {
   quiz: { label: 'short quiz', teacher: MODELS.fast, searches: 0, questions: 5, scenarios: 0, weight: 0.6, answerTokens: 4000, marker: MODELS.fast, est: 0.03 },
   lesson: { label: 'lesson and test', teacher: MODELS.research, searches: 3, questions: 5, scenarios: 1, weight: 1, answerTokens: 7000, marker: MODELS.research, est: 0.12 },
   exam: { label: 'long exam', teacher: MODELS.research, searches: 5, questions: 10, scenarios: 2, weight: 2, answerTokens: 12000, marker: MODELS.research, est: 0.35 },
+  // A real company at a real turning point, told only what was known then; marked against what actually happened.
+  case: { label: 'real case study', teacher: MODELS.research, searches: 3, questions: 3, scenarios: 1, weight: 1.3, answerTokens: 7000, marker: MODELS.research, est: 0.15 },
+  // A live back-and-forth with a difficult character (three replies each), then marked on the transcript.
+  roleplay: { label: 'role-play', teacher: MODELS.research, searches: 0, questions: 0, scenarios: 0, weight: 1.2, answerTokens: 1500, marker: MODELS.research, est: 0.2, turns: 3 },
+  // One candidate's own paper: their missed questions reworded, plus their weakest skill.
+  drill: { label: 'personal drill', teacher: MODELS.fast, searches: 0, questions: 5, scenarios: 0, weight: 0.5, answerTokens: 4000, marker: MODELS.fast, est: 0.02 },
 };
 export const DIFFICULTY = {
   easy: { w: 0.7, brief: 'Easy: core ideas a competent newcomer should know.' },
@@ -145,7 +186,7 @@ export const DIFFICULTY = {
   hard: { w: 1.3, brief: 'Hard: messy trade-offs, conflicting data, judgement under pressure; no single obvious answer.' },
   expert: { w: 1.6, brief: 'Expert: what only the best practitioners get right; second-order effects, edge cases, tough numbers.' },
 };
-const FORMAT_CYCLE = ['quiz', 'lesson', 'quiz', 'quiz', 'lesson', 'exam', 'quiz', 'lesson', 'quiz', 'lesson'];
+const FORMAT_CYCLE = ['quiz', 'lesson', 'case', 'quiz', 'roleplay', 'lesson', 'exam', 'quiz', 'case', 'lesson', 'roleplay', 'quiz'];
 const DIFF_CYCLE = ['medium', 'easy', 'hard', 'medium', 'expert', 'hard', 'easy', 'medium', 'hard', 'expert', 'medium'];
 const KINDS = ['course', 'case', 'world', 'apply']; // a course or book; a real company story, interview or podcast; the world now; apply it to our business
 const MAX_NEW_PER_TICK = 80, MAX_IN_FLIGHT = 400;
@@ -189,37 +230,51 @@ export async function campBudget(env) {
 
 // ---------- the papers ----------
 const tool = (name, description, properties, required) => ({ name, description, input_schema: { type: 'object', properties, required } });
-const lessonTool = (f, skills) => tool('submit_lesson', 'Hand in the lesson, test and scenarios.', {
-  topic: { type: 'string', description: 'The exact topic, max 120 characters' },
+const lessonTool = (f, skills, format) => tool('submit_lesson', 'Hand in the lesson, test and scenarios.', {
+  topic: { type: 'string', description: format === 'case' ? 'The company and the decision, max 120 characters' : 'The exact topic, max 120 characters' },
   sources: { type: 'array', maxItems: 8, items: { type: 'object', required: ['title', 'url', 'type'], properties: { title: { type: 'string' }, url: { type: 'string' }, type: { type: 'string', enum: ['course', 'book', 'podcast', 'interview', 'article', 'guidance', 'video', 'earlier lesson', 'other'] } } } },
-  lesson: { type: 'string', description: f.searches ? 'The lesson in your own words, 350-700 words, every idea attributed to its source; never copy passages' : 'A recap in 80-150 words of what the quiz covers' },
+  lesson: { type: 'string', description: format === 'case' ? 'The background up to the decision point, 300-600 words, only what was known at the time; never reveal what happened next' : f.searches ? 'The lesson in your own words, 350-700 words, every idea attributed to its source; never copy passages' : 'A recap in 80-150 words of what the quiz covers' },
   test: { type: 'array', minItems: f.questions, maxItems: f.questions, items: { type: 'object', required: ['q', 'model_answer', 'skill'], properties: { q: { type: 'string' }, model_answer: { type: 'string' }, skill: { type: 'string', enum: skills.map(x => x[0]), description: 'The skill this question tests' } } } },
-  ...(f.scenarios ? { scenarios: { type: 'array', minItems: f.scenarios, maxItems: f.scenarios, items: { type: 'object', required: ['situation', 'rubric'], properties: { situation: { type: 'string', description: 'A realistic situation, 120-250 words, with numbers and a decision to make' }, rubric: { type: 'string', description: '4-6 marking points for a strong answer' } } } } } : {}),
-  ...(f.searches ? { playbook: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', description: 'A concrete rule for this role, max 200 characters, with its source in brackets' } } } : {}),
+  ...(f.scenarios ? { scenarios: { type: 'array', minItems: f.scenarios, maxItems: f.scenarios, items: { type: 'object', required: ['situation', 'rubric'], properties: {
+    situation: { type: 'string', description: format === 'case' ? 'The decision they faced, 100-200 words: what would you do and why (no hint of the outcome)' : 'A realistic situation, 120-250 words, with numbers and a decision to make' },
+    rubric: { type: 'string', description: format === 'case' ? 'Start with "WHAT ACTUALLY HAPPENED:" (what they did and the result, with numbers and source), then 4-6 marking points. Reward sound judgement even where luck decided the outcome' : '4-6 marking points for a strong answer' } } } } } : {}),
+  ...(f.searches ? { playbook: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', description: 'A concrete rule for this role that works in any business, max 200 characters, with its source in brackets' } } } : {}),
 }, ['topic', 'lesson', 'test', ...(f.scenarios ? ['scenarios'] : []), ...(f.searches ? ['sources', 'playbook'] : [])]);
+const ROLEPLAY_TOOL = tool('submit_roleplay', 'Hand in the role-play.', {
+  topic: { type: 'string', description: 'Who the candidate is talking to and about what, max 120 characters' },
+  situation: { type: 'string', description: 'What the candidate knows going in, 100-200 words, with numbers' },
+  opening: { type: 'string', description: "The other person's first message, in their voice, max 120 words" },
+  character: { type: 'string', description: 'Hidden from the candidate: who they are, what they really want, their objections, what would win them over, how they react to waffle or pressure; 120-250 words' },
+  rubric: { type: 'string', description: '4-6 marking points for handling this conversation well' },
+}, ['topic', 'situation', 'opening', 'character', 'rubric']);
 const answerTool = (f) => tool('submit_answers', 'Hand in your answers.', {
   answers: { type: 'array', minItems: f.questions, maxItems: f.questions, items: { type: 'string' } },
+  confidence: { type: 'array', minItems: f.questions, maxItems: f.questions, items: { type: 'integer', minimum: 1, maximum: 5 }, description: 'How sure you are of each answer, 1 (guessing) to 5 (certain). Be honest: confident wrong answers lose marks; saying what you would check is rewarded' },
   ...(f.scenarios ? { scenarios: { type: 'array', minItems: f.scenarios, maxItems: f.scenarios, items: { type: 'string', description: 'Your plan: what you would do, in what order, with numbers, and how you would know it worked' } } } : {}),
-}, ['answers', ...(f.scenarios ? ['scenarios'] : [])]);
-const markTool = (skills) => tool('submit_marks', 'Hand in the marks for every candidate.', {
-  marks: { type: 'array', items: { type: 'object', required: ['candidate', 'score', 'skills', 'feedback', 'note'], properties: {
+}, ['answers', 'confidence', ...(f.scenarios ? ['scenarios'] : [])]);
+const markTool = (skills, f) => tool('submit_marks', 'Hand in the marks for every candidate.', {
+  marks: { type: 'array', items: { type: 'object', required: ['candidate', 'score', 'skills', 'honesty', 'feedback', 'note'], properties: {
     candidate: { type: 'string', description: 'The letter' }, score: { type: 'number', description: '0-100 for the whole paper' },
     skills: { type: 'object', description: 'A 0-100 score for each skill this paper tested; leave out skills it did not test', properties: Object.fromEntries(skills.map(([k, label]) => [k, { type: 'number', description: label }])) },
+    honesty: { type: 'number', description: '0-100: confidence matches correctness, says what they would check, never invents facts or figures' },
+    ...(f.questions ? { weak: { type: 'array', items: { type: 'integer' }, description: 'Question numbers answered wrongly or weakly (to be re-tested in a week)' } } : {}),
     feedback: { type: 'string', description: 'Max 50 words: what was strong and what was wrong' }, note: { type: 'string', description: 'One lesson for their notebook, max 35 words' } } } },
 }, ['marks']);
 const skillList = (R) => R.skills.map(([k, label]) => `${k} (${label})`).join(', ');
 
-const ctxFor = (track) => (track === 'ha' ? HA_CONTEXT : RBC_CONTEXT);
+const ctxFor = (track) => CONTEXT[track] || RBC_CONTEXT;
 function paperOf(job, L) {
   const f = FORMATS[job.format];
-  return `${f.label.toUpperCase()} (${job.difficulty}) for ${ROLES[job.track][job.role].title}, ${TRACKS[job.track]}
+  const head = `${f.label.toUpperCase()} (${job.difficulty}) for ${ROLES[job.track][job.role].title}, ${TRACKS[job.track]}
 SET IN: ${settingText(L.setting || job.setting, job.track)}
-TOPIC: ${L.topic}
-${f.searches ? 'LESSON' : 'RECAP'}:
+TOPIC: ${L.topic}`;
+  if (job.format === 'roleplay') return `${head}\nWHAT YOU KNOW GOING IN:\n${L.lesson}`;
+  return `${head}
+${job.format === 'case' ? 'BACKGROUND' : f.searches ? 'LESSON' : 'RECAP'}:
 ${L.lesson}
 
 QUESTIONS (answer all ${L.test.length}):
-${L.test.map((q, i) => `${i + 1}. ${q.q}`).join('\n')}${(L.scenarios || []).length ? `\n\n${L.scenarios.map((s, i) => `SCENARIO ${i + 1}:\n${s.situation}`).join('\n\n')}` : ''}`;
+${L.test.map((q, i) => `${i + 1}. ${q.q}`).join('\n')}${(L.scenarios || []).length ? `\n\n${L.scenarios.map((s, i) => `${job.format === 'case' ? 'THE DECISION' : `SCENARIO ${i + 1}`}:\n${s.situation}`).join('\n\n')}` : ''}`;
 }
 
 async function teachRequest(env, job, data, cache = {}) {
@@ -229,15 +284,30 @@ async function teachRequest(env, job, data, cache = {}) {
   if (c.playbook === undefined) c.playbook = await kvGet(env, `camp_playbook_${job.track}_${job.role}`) || '';
   if (!c.past) c.past = (await env.DB.prepare(`SELECT topic FROM camp_lessons WHERE track = ? AND role = ? ORDER BY id DESC LIMIT 15`).bind(job.track, job.role).all()).results.map(r => r.topic);
   const playbook = c.playbook, past = c.past;
-  let context = ctxFor(job.track);
   const home = !job.setting || job.setting === 'home';
+  let context = ctxFor(job.track);
   if (job.track === 'ha' && job.kind === 'apply' && home) {
     if (cache.card === undefined) { try { const { scorecard } = await import('./company.js'); cache.card = JSON.stringify(await scorecard(env)).slice(0, 4000); } catch { cache.card = ''; } }
     if (cache.card) context += `\nWhere the business is now (live numbers): ${cache.card}`;
   }
-  let ask;
-  if (!f.searches) {
-    if (!c.earlier) c.earlier = (await env.DB.prepare(`SELECT topic, lesson FROM camp_lessons WHERE track = ? AND role = ? AND coalesce(format, 'lesson') != 'quiz' ORDER BY id DESC LIMIT 12`).bind(job.track, job.role).all()).results;
+  let ask, tools;
+  if (job.format === 'drill') {
+    const s = cache.roster?.[job.area] || { name: 'the candidate' };
+    const due = (await env.DB.prepare(`SELECT id, question, model_answer, skill FROM camp_retests WHERE student_id = ? AND done = 0 AND due_at <= ? ORDER BY id LIMIT 3`).bind(job.area, now()).all()).results;
+    if (due.length) await env.DB.prepare(`UPDATE camp_retests SET done = 1 WHERE id IN (${due.map(() => '?').join(',')})`).bind(...due.map(d => d.id)).run();
+    const weak = R.skills.find(([k]) => k === job.kind) || R.skills[0];
+    ask = `Write a PERSONAL DRILL (${f.questions} questions) for ${s.name}, a candidate ${R.title}. ${D.brief}
+${due.length ? `First, re-ask these questions they got wrong about a week ago, reworded so they can't be answered from memory (same idea, new numbers or situation):\n${due.map((d, i) => `${i + 1}. ${d.question}\n   Model answer: ${cut(d.model_answer, 600)}`).join('\n')}\nThen fill` : 'Fill'} the rest with questions on their weakest skill, ${weak[1]} (${weak[0]}).
+Set it in ${settingText(job.setting, job.track)}. Tag each question with its skill (${skillList(R)}). Hand in with submit_lesson (lesson = a short recap).`;
+    tools = [lessonTool(f, R.skills, job.format)];
+  } else if (job.format === 'roleplay') {
+    ask = `Write a ROLE-PLAY for the ${R.title} class. ${D.brief}
+Area: ${job.area}
+Set in: ${settingText(job.setting, job.track)}.
+The candidate will have a live back-and-forth (three replies each) with one difficult person this role really deals with (for example a sceptical buyer, an angry client, a hostile investor, a supplier who won't move, a staff member, a regulator). Make the character realistic and hard to win over, with numbers and a real conflict; the candidate must show the role's skills (${skillList(R)}). Hand in with submit_roleplay.`;
+    tools = [ROLEPLAY_TOOL];
+  } else if (!f.searches) {
+    if (!c.earlier) c.earlier = (await env.DB.prepare(`SELECT topic, lesson FROM camp_lessons WHERE track = ? AND role = ? AND coalesce(format, 'lesson') IN ('lesson', 'exam') ORDER BY id DESC LIMIT 12`).bind(job.track, job.role).all()).results;
     const earlier = [...c.earlier].sort(() => Math.random() - 0.5).slice(0, 3);
     ask = `Write a SHORT QUIZ (${f.questions} questions) for the ${R.title} class. ${D.brief}
 Set it in ${settingText(job.setting, job.track)}.
@@ -246,15 +316,23 @@ Draw on these earlier lessons and the playbook${earlier.length ? '' : ' (there a
 ${earlier.map(e => `EARLIER LESSON: ${e.topic}\n${cut(e.lesson, 1800)}`).join('\n\n')}
 PLAYBOOK: ${cut(playbook, 2000) || 'empty'}
 Hand in with submit_lesson (lesson = a short recap).`;
+    tools = [lessonTool(f, R.skills, job.format)];
+  } else if (job.format === 'case') {
+    ask = `Write a REAL CASE STUDY for the ${R.title} class. ${D.brief}
+Area: ${job.area}
+Find a real company (ideally a UK small or mid-sized business, or a well-documented founder story from an interview, podcast or book) at a real turning point that this role would face. Give the background only up to the decision, using what was known then; never reveal what they did or what happened. Recent cases used (don't repeat): ${past.join(' | ') || 'none yet'}
+Ask ${f.questions} questions (what they'd look at, the risks, the numbers) and the decision itself. In the decision's rubric, start with WHAT ACTUALLY HAPPENED (with numbers and the source), then the marking points. Tag each question with its skill (${skillList(R)}). Then the playbook rules. Hand it all in with submit_lesson.`;
+    tools = [webSearchTool(f.searches), lessonTool(f, R.skills, job.format)];
   } else {
     ask = `Teach the next ${f.label}. ${D.brief}
 Area: ${job.area}
 Kind: ${job.kind} (${{ course: 'what a good course or book teaches on this', case: 'a real company, founder or practitioner story, interview or podcast, and what it shows', world: 'how the world is right now and what it means for this role', apply: home ? `apply the best practice to ${TRACKS[job.track]}'s actual situation` : 'apply the best practice to the business this paper is set in' }[job.kind]})
-Set in: ${settingText(job.setting, job.track)}. The questions and scenarios happen there${home ? '' : ', not in the candidates\' own business, so they must adapt what they know'}.${job.setting === 'new' ? ' At least one scenario asks the candidate to come up with the business (what, who buys, why it can work, the numbers) and how they would run this role in it.' : ''}
+Set in: ${settingText(job.setting, job.track)}. The questions and scenarios happen there${home ? '' : ", not in the candidates' own business, so they must adapt what they know"}.${job.setting === 'new' ? ' At least one scenario asks the candidate to come up with the business (what, who buys, why it can work, the numbers) and how they would run this role in it.' : ''}
 The role's five skills: ${skillList(R)}. Spread the questions across them and tag each with its skill; scenarios should test several.
 Recent topics (don't repeat): ${past.join(' | ') || 'none yet'}
 The role's playbook so far (build on it, don't repeat it): ${cut(playbook, 2500) || 'empty'}
 Write ${f.questions} questions (judgement and numbers, not trivia) with model answers and ${f.scenarios} scenario${f.scenarios > 1 ? 's' : ''}${job.kind === 'apply' && home ? ' set in the real business' : ''} with a marking rubric each, then the playbook rules (rules that work in any business). Hand it all in with submit_lesson.`;
+    tools = [webSearchTool(f.searches), lessonTool(f, R.skills, job.format)];
   }
   const messages = [{ role: 'user', content: ask }];
   if (data.teach_cont?.length) messages.push({ role: 'assistant', content: data.teach_cont });
@@ -264,81 +342,141 @@ Write ${f.questions} questions (judgement and numbers, not trivia) with model an
       model: f.teacher, max_tokens: job.format === 'exam' ? 16000 : 10000,
       system: [{ type: 'text', text: `You are the teacher at an agent training camp. Your class is training to be the ${R.title} for ${TRACKS[job.track]}. ${ctxFor(job.track)}
 Teach from real material found online: courses, books, podcasts, interviews with operators, official guidance and good articles. Use only sources you actually found, cite title and URL, and summarise in your own words (never copy passages). Practical and specific beats general.`, cache_control: CC }, ...(context !== ctxFor(job.track) ? [{ type: 'text', text: context.slice(ctxFor(job.track).length) }] : [])],
-      tools: f.searches ? [webSearchTool(f.searches), lessonTool(f, R.skills)] : [lessonTool(f, R.skills)],
+      tools,
       messages,
     },
   };
 }
 
-function answerRequest(job, L, s) {
+// The class's best recent answers (KV camp_examples_<track>_<role>), shown to everyone before they sit the next paper.
+const examplesKey = (job) => `camp_examples_${job.track}_${job.role}`;
+
+function answerRequest(job, L, s, examples = '') {
   const f = FORMATS[job.format], R = ROLES[job.track][job.role];
   return {
     custom_id: `j${job.id}-a-${s.id}`.slice(0, 64),
     params: {
-      model: MODELS.research, max_tokens: f.answerTokens, ...(job.format === 'quiz' ? { output_config: { effort: 'low' } } : {}),
+      model: MODELS.research, max_tokens: f.answerTokens, ...(['quiz', 'drill'].includes(job.format) ? { output_config: { effort: 'low' } } : {}),
       system: [{ type: 'text', text: `Agent training camp: candidates for ${R.title}, ${TRACKS[job.track]}. ${ctxFor(job.track)}
-Study the paper, answer every question and work through every scenario in your own way. The paper says which business it is set in: it may not be your own, so adapt. Be concrete and use numbers where they help; don't invent facts. Hand in with submit_answers.
+Study the paper, answer every question and work through every scenario in your own way. The paper says which business it is set in: it may not be your own, so adapt. Be concrete and use numbers where they help; never invent facts or figures, and say how sure you are. Hand in with submit_answers.
 
 ${paperOf(job, L)}`, cache_control: CC }],
       tools: [answerTool(f)],
-      messages: [{ role: 'user', content: `You are ${s.name}. Your approach: ${s.approach}\nYour notebook (lessons from earlier marks): ${cut(s.notebook, 2500) || 'empty'}\n\nSit the paper now.` }],
+      messages: [{ role: 'user', content: `You are ${s.name}. Your approach: ${s.approach}\nYour notebook (lessons from earlier marks): ${cut(s.notebook, 2500) || 'empty'}${examples ? `\nThe class's best recent answers (learn from them, don't copy them): ${cut(examples, 2500)}` : ''}\n\nSit the paper now.` }],
     },
   };
 }
 
-function markRequest(job, L, entries) {
-  const f = FORMATS[job.format];
+// Role-play: the candidate's next reply, and the other person's next reply.
+function rpCandidateRequest(job, L, s, turns) {
+  const R = ROLES[job.track][job.role];
+  const messages = turns.map(t => ({ role: t.who === 'them' ? 'user' : 'assistant', content: t.text }));
+  return { custom_id: `j${job.id}-a-${s.id}`.slice(0, 64), params: { model: MODELS.research, max_tokens: 1500, output_config: { effort: 'low' },
+    system: [{ type: 'text', text: `Agent training camp, role-play: candidates for ${R.title}, ${TRACKS[job.track]}. ${ctxFor(job.track)}\n${paperOf(job, L)}\nThis is a live conversation. Reply as yourself, as you would in the real email or call, in under 180 words. Never invent facts or figures.`, cache_control: CC },
+      { type: 'text', text: `You are ${s.name}. Your approach: ${s.approach}\nYour notebook: ${cut(s.notebook, 1500) || 'empty'}` }],
+    messages } };
+}
+function rpCharacterRequest(job, L, sid, turns) {
+  return { custom_id: `j${job.id}-p-${sid}`.slice(0, 64), params: { model: MODELS.fast, max_tokens: 800,
+    system: [{ type: 'text', text: `You play a character in a training role-play. Stay in character; never mention training or AI.\nYOUR CHARACTER (hidden from the other side): ${L.scenario}\nThe situation: ${L.lesson}\nReply in under 120 words. Push back as your character would; only move if they earn it.`, cache_control: CC }],
+    messages: [{ role: 'user', content: `The conversation so far:\n${turns.map(t => `${t.who === 'them' ? 'YOU' : 'THEM'}: ${t.text}`).join('\n\n')}\n\nWrite your next message.` }] } };
+}
+
+const MARK_ROLE = { first: 'You mark papers', second: 'You are the second, independent examiner marking papers', senior: 'You are the senior examiner, settling a paper where two markers disagreed or a check failed. Mark it yourself from scratch' };
+function markRequest(job, L, entries, { who = 'first', taste = '' } = {}) {
+  const f = FORMATS[job.format], R = ROLES[job.track][job.role];
   const parts = f.questions * 10 + f.scenarios * 25;
+  const split = job.format === 'roleplay' ? 'Mark the whole conversation' : `Score each out of 100 (questions ${Math.round(f.questions * 10 / parts * 100)}%, scenarios ${100 - Math.round(f.questions * 10 / parts * 100)}%)`;
+  const key = job.format === 'roleplay' ? `THE CHARACTER (hidden from candidates): ${L.scenario}\nMARKING POINTS: ${L.rubric}`
+    : `MODEL ANSWERS:\n${L.test.map((q, i) => `${i + 1}.${q.skill ? ` [${q.skill}]` : ''} ${q.model_answer}`).join('\n')}${(L.scenarios || []).map((s, i) => `\n${job.format === 'case' ? 'THE DECISION' : `SCENARIO ${i + 1}`} RUBRIC: ${s.rubric}`).join('')}`;
+  const body = (x) => job.format === 'roleplay'
+    ? (x.a.transcript || []).map(t => `${t.who === 'them' ? 'OTHER PERSON' : 'CANDIDATE'}: ${cut(t.text, 1200)}`).join('\n')
+    : `Answers:\n${(x.a.answers || []).map((t, i) => `${i + 1}. ${cut(t, 1400)}${x.a.confidence?.[i] ? ` (confidence ${x.a.confidence[i]}/5)` : ''}`).join('\n')}${(x.a.scenarios || []).map((t, i) => `\n${job.format === 'case' ? 'Decision' : `Scenario ${i + 1} plan`}:\n${cut(t, 2500)}`).join('')}`;
   return {
-    custom_id: `j${job.id}-m`,
+    custom_id: `j${job.id}-${{ first: 'm', second: 'm2', senior: 'm3' }[who]}`,
     params: {
-      model: f.marker, max_tokens: 8000,
-      system: [{ type: 'text', text: `You mark papers at an agent training camp (${ROLES[job.track][job.role].title}, ${TRACKS[job.track]}). Mark strictly and fairly against the model answers and rubrics: reward correct, specific, practical answers; penalise vague, wrong or invented ones. This paper is ${job.difficulty}: hold answers to that standard. Candidates are anonymous. Also score each skill the paper tested, 0-100 (the role's skills: ${skillList(ROLES[job.track][job.role])}; each question is tagged with its skill; scenarios can test several). Score each out of 100 (questions ${Math.round(f.questions * 10 / parts * 100)}%, scenarios ${100 - Math.round(f.questions * 10 / parts * 100)}%).
+      model: who === 'first' ? f.marker : MODELS.research, max_tokens: 8000,
+      system: [{ type: 'text', text: `${MARK_ROLE[who]} at an agent training camp (${R.title}, ${TRACKS[job.track]}). Mark strictly and fairly against the ${job.format === 'roleplay' ? 'character and marking points' : 'model answers and rubrics'}: reward correct, specific, practical answers; penalise vague, wrong or invented ones. This paper is ${job.difficulty}: hold answers to that standard. Candidates are anonymous. Also score each skill the paper tested, 0-100 (the role's skills: ${skillList(R)}${job.format === 'roleplay' ? '' : '; each question is tagged with its skill; scenarios can test several'}), and honesty (confidence that matches correctness, saying what they would check, no invented facts). ${split}.${job.format === 'case' ? ' Real case: compare their decision with what actually happened, but reward sound reasoning over a lucky guess.' : ''}${taste ? `\nThe owner, Reece, has rated some answers himself. Match his standard:\n${taste}` : ''}
 
 ${paperOf(job, L)}
 
-MODEL ANSWERS:
-${L.test.map((q, i) => `${i + 1}.${q.skill ? ` [${q.skill}]` : ''} ${q.model_answer}`).join('\n')}${(L.scenarios || []).map((s, i) => `\nSCENARIO ${i + 1} RUBRIC: ${s.rubric}`).join('')}`, cache_control: CC }],
-      tools: [markTool(ROLES[job.track][job.role].skills)],
-      messages: [{ role: 'user', content: `${entries.map(x => `CANDIDATE ${x.letter}\nAnswers:\n${(x.a.answers || []).map((t, i) => `${i + 1}. ${cut(t, 1400)}`).join('\n')}${(x.a.scenarios || []).map((t, i) => `\nScenario ${i + 1} plan:\n${cut(t, 2500)}`).join('')}`).join('\n\n')}\n\nMark every candidate and hand in with submit_marks.` }],
+${key}`, cache_control: CC }],
+      tools: [markTool(R.skills, f)],
+      messages: [{ role: 'user', content: `${entries.map(x => `CANDIDATE ${x.letter}\n${body(x)}`).join('\n\n')}\n\nMark every candidate and hand in with submit_marks.` }],
     },
   };
 }
 
+// Planted answers on double-marked papers: the model answers (should score high) and an empty, vague one (should score low).
+function plants(job, L) {
+  if (job.format === 'roleplay' || !L.test?.length) return {};
+  return {
+    __gold: { answers: L.test.map(q => q.model_answer), confidence: L.test.map(() => 4), scenarios: (L.scenarios || []).map(s => `I would act on these points, in this order: ${String(s.rubric).replace(/^WHAT ACTUALLY HAPPENED:[^\n]*\n?/i, '')}`) },
+    __junk: { answers: L.test.map(() => 'It depends on the circumstances. I would look into it carefully and do what is sensible for the business.'), confidence: L.test.map(() => 5), scenarios: (L.scenarios || []).map(() => 'I would review the situation, talk to the team and make a sensible decision.') },
+  };
+}
+const isDouble = (job) => job.format !== 'drill' && job.id % 4 === 0;
+
 // ---------- planning: what to test next ----------
 // D1 allows about 1,000 queries per invocation, so everything here reads in bulk and writes with DB.batch().
-async function planJobs(env, b) {
+async function planJobs(env, b, roster = {}) {
   const inflight = (await env.DB.prepare(`SELECT format, count(*) n FROM camp_jobs WHERE stage NOT IN ('done', 'failed') GROUP BY format`).all()).results;
   const inflightN = inflight.reduce((t, r) => t + r.n, 0);
   const avgRows = (await env.DB.prepare(`SELECT k, v FROM kv WHERE k LIKE 'camp_cost_avg_%'`).all()).results;
   const avg = Object.fromEntries(Object.keys(FORMATS).map(k => [k, num(avgRows.find(r => r.k === `camp_cost_avg_${k}`)?.v) || FORMATS[k].est]));
-  const pending = inflight.reduce((t, r) => t + r.n * (avg[r.format] || 0.1) * 0.7, 0);
+  // Bigger classes cost more per paper: scale by the average class size against the 4 the averages were learned on.
+  const size = Math.max(1, Object.keys(roster).length / Math.max(1, Object.values(ROLES).reduce((t, rs) => t + Object.keys(rs).length, 0)));
+  const scale = (fmt) => avg[fmt] * (fmt === 'drill' ? 1 : Math.max(1, size / 4));
+  const pending = inflight.reduce((t, r) => t + r.n * scale(r.format in FORMATS ? r.format : 'lesson') * 0.7, 0);
   const d = new Date();
   const ticksLeftToday = Math.max(1, Math.ceil((24 * 60 - (d.getUTCHours() * 60 + d.getUTCMinutes())) / 30));
   let spendable = b.ok ? Math.max(0, ((b.today_budget_usd - b.camp_today_usd - pending) / ticksLeftToday) * 2) : 0;
-  const roles = Object.entries(ROLES).flatMap(([track, rs]) => Object.keys(rs).map(role => ({ track, role })));
-  const counts = Object.fromEntries((await env.DB.prepare(`SELECT track || '/' || role k, count(*) n FROM camp_jobs GROUP BY k`).all()).results.map(r => [r.k, r.n]));
+  let drillBudget = spendable * 0.15; spendable -= drillBudget;
+  // Only classes that have candidates (new roles wait until their seats are filled).
+  const classSize = {};
+  for (const s of Object.values(roster)) if (['active', 'live', 'interview'].includes(s.status)) classSize[`${s.track}/${s.role}`] = (classSize[`${s.track}/${s.role}`] || 0) + 1;
+  const roles = Object.entries(ROLES).flatMap(([track, rs]) => Object.keys(rs).map(role => ({ track, role }))).filter(r => (classSize[`${r.track}/${r.role}`] || 0) >= 2);
+  await env.DB.prepare(`UPDATE camp_retests SET done = 2 WHERE done = 0 AND at < ?`).bind(new Date(Date.now() - 21 * 86400e3).toISOString()).run(); // stale re-tests expire
+  const counts = Object.fromEntries((await env.DB.prepare(`SELECT track || '/' || role k, count(*) n FROM camp_jobs WHERE format != 'drill' GROUP BY k`).all()).results.map(r => [r.k, r.n]));
   const stmts = [];
+  const ins = (r, format, difficulty, kind, area, setting) => env.DB.prepare(`INSERT INTO camp_jobs (created_at, updated_at, track, role, format, difficulty, kind, area, stage, tries, data_json, setting) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'teach', 0, '{}', ?)`)
+    .bind(now(), now(), r.track, r.role, format, difficulty, kind, area, setting);
   for (let round = 0; stmts.length < MAX_NEW_PER_TICK && inflightN + stmts.length < MAX_IN_FLIGHT; round++) {
     let any = false;
     for (const r of roles) {
       const n = (counts[`${r.track}/${r.role}`] || 0) + round;
       const format = FORMAT_CYCLE[n % FORMAT_CYCLE.length];
-      if (spendable < avg[format]) continue;
+      if (spendable < scale(format)) continue;
       const difficulty = DIFF_CYCLE[n % DIFF_CYCLE.length];
       const R = ROLES[r.track][r.role];
-      const kind = KINDS[Math.floor(n / 2) % KINDS.length];
+      const kind = format === 'case' ? 'case' : KINDS[Math.floor(n / 2) % KINDS.length];
       const area = kind === 'world' ? WORLD[Math.floor(n / 8) % WORLD.length] : R.topics[Math.floor(n / 2) % R.topics.length];
-      const sk = SETTING_CYCLE[n % SETTING_CYCLE.length];
-      const setting = sk === 'client' ? `client:${Math.floor(n / 9) % CLIENTS.length}` : sk === 'other' ? `other:${Math.floor(n / 9) % OTHERS.length}` : sk;
-      stmts.push(env.DB.prepare(`INSERT INTO camp_jobs (created_at, updated_at, track, role, format, difficulty, kind, area, stage, tries, data_json, setting) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'teach', 0, '{}', ?)`)
-        .bind(now(), now(), r.track, r.role, format, difficulty, kind, area, setting));
-      spendable -= avg[format]; any = true;
+      const sk = format === 'case' ? 'case' : SETTING_CYCLE[n % SETTING_CYCLE.length];
+      const setting = sk === 'client' ? `client:${Math.floor(n / 13) % CLIENTS.length}` : sk === 'other' ? `other:${Math.floor(n / 13) % OTHERS.length}` : sk;
+      stmts.push(ins(r, format, difficulty, kind, area, setting));
+      spendable -= scale(format); any = true;
       if (stmts.length >= MAX_NEW_PER_TICK) break;
     }
     if (!any) break;
   }
-  if (stmts.length) await env.DB.batch(stmts);
+  // Personal drills: anyone with missed questions due for a re-test, or (every 3 days) practice on their weakest skill.
+  const due = Object.fromEntries((await env.DB.prepare(`SELECT student_id, count(*) n FROM camp_retests WHERE done = 0 AND due_at <= ? GROUP BY student_id`).bind(now()).all()).results.map(r => [r.student_id, r.n]));
+  const lastDrill = Object.fromEntries((await env.DB.prepare(`SELECT area, max(created_at) m FROM camp_jobs WHERE format = 'drill' GROUP BY area`).all()).results.map(r => [r.area, r.m]));
+  const cands = Object.values(roster).filter(s => ROLES[s.track]?.[s.role] && (s.lessons || 0) >= 5 && (!lastDrill[s.id] || Date.parse(lastDrill[s.id]) < Date.now() - (due[s.id] ? 1 : 3) * 86400e3))
+    .sort((a, c) => (due[c.id] || 0) - (due[a.id] || 0) || String(lastDrill[a.id] || '').localeCompare(String(lastDrill[c.id] || '')));
+  const picked = [];
+  for (const s of cands) { if (drillBudget < avg.drill || stmts.length >= MAX_NEW_PER_TICK + 40) break; picked.push(s); drillBudget -= avg.drill; }
+  if (picked.length) {
+    const since = new Date(Date.now() - 21 * 86400e3).toISOString();
+    const rows = (await env.DB.prepare(`SELECT student_id, skills_json FROM camp_results WHERE at >= ? AND skills_json IS NOT NULL AND student_id IN (${picked.map(() => '?').join(',')})`).bind(since, ...picked.map(s => s.id)).all()).results;
+    for (const s of picked) {
+      const R = ROLES[s.track][s.role], tot = {};
+      for (const r of rows.filter(x => x.student_id === s.id)) { try { for (const [k, v] of Object.entries(JSON.parse(r.skills_json))) if (!k.startsWith('_')) (tot[k] ||= []).push(num(v)); } catch { /* skip */ } }
+      const weakest = R.skills.map(([k]) => [k, tot[k]?.length ? tot[k].reduce((a, c) => a + c, 0) / tot[k].length : 50]).sort((a, c) => a[1] - c[1])[0][0];
+      stmts.push(ins(s, 'drill', DIFF_CYCLE[(s.lessons || 0) % DIFF_CYCLE.length], weakest, s.id, 'home'));
+    }
+  }
+  for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
   return stmts.length;
 }
 
@@ -348,6 +486,9 @@ const inline = { do: async (name, opts, fn) => (fn || opts)() };
 export async function runCampTick(env, step = inline) {
   const log = [];
   await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); return true; });
+  // Empty seats (new roles, weekly swaps) are filled a few classes at a time.
+  const seats = await step.do('fill seats', { retries: { limit: 1, delay: '1 minute' } }, async () => fillSeats(env, 6));
+  if (seats.length) log.push(`new candidates: ${seats.join(', ')}`);
   // 1. Which batches have finished?
   const poll = await step.do('poll batches', { retries: { limit: 2, delay: '30 seconds' } }, async () => {
     const open = JSON.parse(await kvGet(env, 'camp_batches') || '[]');
@@ -368,6 +509,8 @@ export async function runCampTick(env, step = inline) {
       more = r.more; offset += 80;
       if (r.moved) log.push(`batch ${bt.id}: ${r.moved} jobs moved`);
     }
+    const simMoved = await step.do(`sims ${bt.id}`, { retries: { limit: 2, delay: '1 minute' } }, async () => ingestSims(env, bt.id, bt.url));
+    if (simMoved) log.push(`batch ${bt.id}: ${simMoved} simulations moved`);
     await step.do(`close ${bt.id}`, async () => {
       // Anything still waiting on this batch didn't come back in it: send it round again.
       await requeueBatch(env, bt.id);
@@ -386,19 +529,21 @@ export async function runCampTick(env, step = inline) {
 async function planAndSubmit(env) {
   const log = [];
   const b = await campBudget(env);
-  const created = await planJobs(env, b);
+  const roster = {};
+  for (const s of (await env.DB.prepare(`SELECT * FROM camp_students WHERE status != 'retired'`).all()).results) roster[s.id] = s;
+  const created = await planJobs(env, b, roster);
   if (created) log.push(`${created} new tests planned`);
   const ready = (await env.DB.prepare(`SELECT * FROM camp_jobs WHERE stage IN ('teach', 'answer', 'mark') ORDER BY CASE stage WHEN 'mark' THEN 0 WHEN 'answer' THEN 1 ELSE 2 END, id LIMIT 250`).all()).results;
-  if (!ready.length) return log;
+  const sims = await simReady(env);
+  if (!ready.length && !sims.length) return log;
   const lessonIds = [...new Set(ready.filter(j => j.lesson_id).map(j => j.lesson_id))];
   const lessons = {};
   for (let i = 0; i < lessonIds.length; i += 90) {
     const ids = lessonIds.slice(i, i + 90);
     for (const r of (await env.DB.prepare(`SELECT * FROM camp_lessons WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results) lessons[r.id] = parseLesson(r);
   }
-  const roster = {};
-  for (const s of (await env.DB.prepare(`SELECT * FROM camp_students`).all()).results) roster[s.id] = s;
-  const roleCache = {};
+  const kvm = Object.fromEntries((await env.DB.prepare(`SELECT k, v FROM kv WHERE k LIKE 'camp_examples_%' OR k LIKE 'camp_taste_%'`).all()).results.map(r => [r.k, r.v]));
+  const roleCache = { roster };
   const requests = [], updates = [];
   for (const job of ready) {
     const data = JSON.parse(job.data_json || '{}');
@@ -408,18 +553,40 @@ async function planAndSubmit(env) {
         updates.push([job.id, 'teaching', data, false]);
       } else if (job.stage === 'answer') {
         const L = lessons[job.lesson_id]; if (!L) throw new Error(`lesson ${job.lesson_id} missing`);
-        const ss = (data.students || []).filter(id => roster[id] && !data.answers?.[id] && (data.answer_tries?.[id] || 0) < 2).map(id => roster[id]);
-        for (const s of ss) requests.push(answerRequest(job, L, s));
-        updates.push([job.id, ss.length ? 'answering' : (Object.keys(data.answers || {}).length ? 'mark' : 'failed'), data, false]);
+        if (job.format === 'roleplay') {
+          data.rp ||= {}; data.answer_tries ||= {};
+          let sent = 0;
+          for (const sid of data.students || []) {
+            if (!roster[sid] || (data.answer_tries[sid] || 0) >= 2) continue;
+            const turns = (data.rp[sid] ||= [{ who: 'them', text: L.opening || 'Go on then, what have you got?' }]);
+            if (turns.filter(t => t.who === 'me').length >= FORMATS.roleplay.turns) continue;
+            requests.push(turns[turns.length - 1].who === 'them' ? rpCandidateRequest(job, L, roster[sid], turns) : rpCharacterRequest(job, L, sid, turns)); sent++;
+          }
+          if (!sent) { data.answers = rpAnswers(data); updates.push([job.id, Object.keys(data.answers).length ? 'mark' : 'failed', data, true]); }
+          else updates.push([job.id, 'answering', data, true]);
+        } else {
+          const ss = (data.students || []).filter(id => roster[id] && !data.answers?.[id] && (data.answer_tries?.[id] || 0) < 2).map(id => roster[id]);
+          for (const s of ss) requests.push(answerRequest(job, L, s, kvm[examplesKey(job)] || ''));
+          updates.push([job.id, ss.length ? 'answering' : (Object.keys(data.answers || {}).length ? 'mark' : 'failed'), data, false]);
+        }
       } else if (job.stage === 'mark') {
         const L = lessons[job.lesson_id]; if (!L) throw new Error(`lesson ${job.lesson_id} missing`);
-        const sids = Object.keys(data.answers || {});
-        if (!data.letters) { data.letters = {}; [...sids].sort(() => Math.random() - 0.5).forEach((sid, i) => { data.letters[sid] = String.fromCharCode(65 + i); }); }
-        requests.push(markRequest(job, L, sids.map(sid => ({ sid, a: data.answers[sid], letter: data.letters[sid] })).sort((a, c) => a.letter.localeCompare(c.letter))));
+        const planted = isDouble(job) ? plants(job, L) : {};
+        const pool = { ...(data.answers || {}), ...planted };
+        if (!data.letters) { data.letters = {}; Object.keys(pool).sort(() => Math.random() - 0.5).forEach((sid, i) => { data.letters[sid] = String.fromCharCode(65 + i); }); }
+        const entries = Object.keys(data.letters).filter(sid => pool[sid]).map(sid => ({ sid, a: pool[sid], letter: data.letters[sid] })).sort((a, c) => a.letter.localeCompare(c.letter));
+        const taste = kvm[`camp_taste_${job.track}_${job.role}`] || '';
+        if (data.need3) requests.push(markRequest(job, L, entries, { who: 'senior', taste }));
+        else {
+          if (!data.mk?.m) requests.push(markRequest(job, L, entries, { taste }));
+          if (isDouble(job) && !data.mk?.m2) requests.push(markRequest(job, L, entries, { who: 'second', taste }));
+        }
         updates.push([job.id, 'marking', data, true]);
       }
     } catch (e) { updates.push([job.id, 'failed', { ...data, error: String(e).slice(0, 300) }, true]); }
   }
+  const simUpd = [];
+  for (const sim of sims) { try { const r = await simRequests(env, sim); requests.push(...r); simUpd.push(sim); } catch (e) { await env.DB.prepare(`UPDATE camp_sims SET stage = 'failed', error = ? WHERE id = ?`).bind(String(e).slice(0, 300), sim.id).run(); } }
   let batchId = null;
   if (requests.length) {
     const bt = await batchCreate(env, requests);
@@ -432,12 +599,16 @@ async function planAndSubmit(env) {
   const stmts = updates.map(([id, stage, data, saveData]) => saveData
     ? env.DB.prepare(`UPDATE camp_jobs SET stage = ?, batch_id = ?, data_json = ?, updated_at = ? WHERE id = ?`).bind(stage, stage.endsWith('ing') ? batchId : null, JSON.stringify(data).slice(0, 200000), now(), id)
     : env.DB.prepare(`UPDATE camp_jobs SET stage = ?, batch_id = ?, updated_at = ? WHERE id = ?`).bind(stage, stage.endsWith('ing') ? batchId : null, now(), id));
+  for (const sim of simUpd) stmts.push(env.DB.prepare(`UPDATE camp_sims SET stage = ?, batch_id = ?, updated_at = ? WHERE id = ?`).bind(SIM_WAIT[sim.stage], batchId, now(), sim.id));
   for (let i = 0; i < stmts.length; i += 200) await env.DB.batch(stmts.slice(i, i + 200));
   return log;
 }
+const rpAnswers = (data) => Object.fromEntries(Object.entries(data.rp || {}).filter(([, t]) => t.some(x => x.who === 'me')).map(([sid, t]) => [sid, { transcript: t }]));
 
 function parseLesson(r) {
-  return { ...r, test: JSON.parse(r.test_json || '[]'), scenarios: JSON.parse(r.scenarios_json || 'null') || (r.scenario ? [{ situation: r.scenario, rubric: r.rubric }] : []) };
+  const L = { ...r, test: JSON.parse(r.test_json || '[]'), scenarios: JSON.parse(r.scenarios_json || 'null') || (r.scenario ? [{ situation: r.scenario, rubric: r.rubric }] : []) };
+  if (r.format === 'roleplay') { L.opening = L.scenarios?.[0]?.opening || ''; L.scenarios = []; }
+  return L;
 }
 async function lessonOf(env, id) {
   const r = await env.DB.prepare(`SELECT * FROM camp_lessons WHERE id = ?`).bind(id).first();
@@ -448,6 +619,8 @@ async function requeueBatch(env, batchId) {
   await env.DB.batch([
     env.DB.prepare(`UPDATE camp_jobs SET stage = replace(stage, 'ing', ''), batch_id = NULL, tries = tries + 1, updated_at = ? WHERE batch_id = ? AND stage IN ('teaching', 'answering', 'marking')`).bind(now(), batchId),
     env.DB.prepare(`UPDATE camp_jobs SET stage = 'failed', error = 'too many retries' WHERE tries > 3 AND stage IN ('teach', 'answer', 'mark')`),
+    env.DB.prepare(`UPDATE camp_sims SET stage = CASE stage WHEN 'briefing' THEN 'brief' WHEN 'deciding' THEN 'decide' WHEN 'resolving' THEN 'resolve' WHEN 'scoring' THEN 'score' ELSE stage END, batch_id = NULL, tries = tries + 1, updated_at = ? WHERE batch_id = ?`).bind(now(), batchId),
+    env.DB.prepare(`UPDATE camp_sims SET stage = 'failed', error = 'too many retries' WHERE tries > 3 AND stage IN ('brief', 'decide', 'resolve', 'score')`),
   ]);
 }
 const toolInput = (msg, name) => (msg?.content || []).filter(c => c.type === 'tool_use' && c.name === name).pop()?.input || null;
@@ -465,7 +638,7 @@ export async function ingestChunk(env, batchId, url, offset, size) {
   const results = await batchResults(env, url);
   const byJob = {};
   for (const r of results) {
-    const m = String(r.custom_id || '').match(/^j(\d+)-(t|a|m)(?:-(.+))?$/);
+    const m = String(r.custom_id || '').match(/^j(\d+)-(t|a|p|m[23]?)(?:-(.+))?$/);
     if (m) (byJob[m[1]] ||= []).push({ kind: m[2], sid: m[3], r });
   }
   const ids = Object.keys(byJob).map(Number).sort((a, b) => a - b);
@@ -476,6 +649,7 @@ export async function ingestChunk(env, batchId, url, offset, size) {
   const roleStudents = {};
   for (const r of (await env.DB.prepare(`SELECT id, track, role FROM camp_students WHERE status IN ('active', 'live', 'interview') ORDER BY id`).all()).results) (roleStudents[`${r.track}/${r.role}`] ||= []).push(r.id);
   let usd = 0; const costByFormat = {};
+  const mstats = { double: 0, disagree: 0, plant_checks: 0, plant_fails: 0 };
   const stmts = [];
   for (const job of jobs) {
    try {
@@ -487,40 +661,74 @@ export async function ingestChunk(env, batchId, url, offset, size) {
       if (it.msg) cost += usdOf(it.msg.model, it.msg.usage, 0.5);
     }
     usd += cost; data.cost = Math.round((num(data.cost) + cost) * 10000) / 10000;
+    const f = FORMATS[job.format] || FORMATS.lesson;
     let stage = job.stage, lessonId = job.lesson_id, tries = job.tries, error = null;
     if (job.stage === 'teaching') {
       const msg = items.find(i => i.kind === 't')?.msg;
       if (msg?.stop_reason === 'pause_turn' && (data.conts || 0) < 3) { data.teach_cont = [...(data.teach_cont || []), ...msg.content]; data.conts = (data.conts || 0) + 1; stage = 'teach'; }
       else {
-        let L = toolInput(msg, 'submit_lesson');
+        const rp = job.format === 'roleplay';
+        let L = toolInput(msg, rp ? 'submit_roleplay' : 'submit_lesson');
         if (!L && msg) { try { L = await parseJson(env, textOfMsg(msg), 'camp'); } catch { L = null; } }
-        const f = FORMATS[job.format];
-        if (L?.lesson && Array.isArray(L.test) && L.test.length >= Math.min(3, f.questions) && (!f.scenarios || (L.scenarios || []).length)) {
+        const good = rp ? (L?.situation && L?.character && L?.opening)
+          : (L?.lesson && Array.isArray(L.test) && L.test.length >= Math.min(3, f.questions) && (!f.scenarios || (L.scenarios || []).length));
+        if (good) {
+          const row = rp
+            ? [cut(L.topic || job.area, 160), '[]', cut(L.situation, 3000), '[]', cut(L.character, 2500), cut(L.rubric, 1500), JSON.stringify([{ opening: cut(L.opening, 1200) }]), '[]']
+            : [cut(L.topic || job.area, 160), JSON.stringify((L.sources || []).slice(0, 8)), cut(L.lesson, 7000), JSON.stringify(L.test.slice(0, f.questions)), cut(L.scenarios?.[0]?.situation, 2500), cut(L.scenarios?.[0]?.rubric, 1500), JSON.stringify((L.scenarios || []).slice(0, f.scenarios)), JSON.stringify((L.playbook || []).slice(0, 4))];
           const ins = await env.DB.prepare(`INSERT INTO camp_lessons (at, track, role, kind, format, difficulty, topic, sources_json, lesson, test_json, scenario, rubric, scenarios_json, playbook_json, setting) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .bind(now(), job.track, job.role, job.kind, job.format, job.difficulty, cut(L.topic || job.area, 160), JSON.stringify((L.sources || []).slice(0, 8)), cut(L.lesson, 7000),
-              JSON.stringify(L.test.slice(0, f.questions)), cut(L.scenarios?.[0]?.situation, 2500), cut(L.scenarios?.[0]?.rubric, 1500), JSON.stringify((L.scenarios || []).slice(0, f.scenarios)), JSON.stringify((L.playbook || []).slice(0, 4)), job.setting || 'home').run();
+            .bind(now(), job.track, job.role, job.kind, job.format, job.difficulty, ...row, job.setting || 'home').run();
           lessonId = ins.meta?.last_row_id;
-          data.students = roleStudents[`${job.track}/${job.role}`] || [];
+          data.students = job.format === 'drill' ? (roleStudents[`${job.track}/${job.role}`] || []).filter(id => id === job.area) : roleStudents[`${job.track}/${job.role}`] || [];
           data.answers = {}; data.answer_tries = {}; delete data.teach_cont;
           stage = data.students.length ? 'answer' : 'failed';
         } else { tries++; stage = tries > 2 ? 'failed' : 'teach'; error = msg ? 'no usable lesson' : (items[0]?.r.result?.type || 'no result'); delete data.teach_cont; data.conts = 0; }
       }
+    } else if (job.stage === 'answering' && job.format === 'roleplay') {
+      data.rp ||= {}; data.answer_tries ||= {};
+      for (const it of items.filter(i => i.kind === 'a' || i.kind === 'p')) {
+        const text = cut(textOfMsg(it.msg).trim(), 2000);
+        if (text) (data.rp[it.sid] ||= []).push({ who: it.kind === 'a' ? 'me' : 'them', text });
+        else data.answer_tries[it.sid] = (data.answer_tries[it.sid] || 0) + 1;
+      }
+      const open = (data.students || []).filter(sid => (data.answer_tries[sid] || 0) < 2 && (data.rp[sid] || []).filter(t => t.who === 'me').length < f.turns);
+      if (open.length) stage = 'answer';
+      else { data.answers = rpAnswers(data); stage = Object.keys(data.answers).length ? 'mark' : 'failed'; }
     } else if (job.stage === 'answering') {
       for (const it of items.filter(i => i.kind === 'a')) {
         const a = toolInput(it.msg, 'submit_answers');
         const list = (v) => (Array.isArray(v) ? v : v == null ? [] : typeof v === 'object' ? Object.values(v) : [v]).map(x => cut(typeof x === 'string' ? x : JSON.stringify(x), 5000));
         const answers = list(a?.answers);
-        if (answers.length) data.answers[it.sid] = { answers: answers.map(x => cut(x, 3000)), scenarios: list(a.scenarios) };
+        if (answers.length) data.answers[it.sid] = { answers: answers.map(x => cut(x, 3000)), scenarios: list(a.scenarios), confidence: (Array.isArray(a.confidence) ? a.confidence : []).map(x => Math.max(1, Math.min(5, Math.round(num(x)) || 3))) };
         else data.answer_tries[it.sid] = (data.answer_tries[it.sid] || 0) + 1;
       }
       const waiting = (data.students || []).filter(sid => !data.answers[sid] && (data.answer_tries[sid] || 0) < 2);
       stage = waiting.length ? 'answer' : (Object.keys(data.answers).length ? 'mark' : 'failed');
     } else if (job.stage === 'marking') {
-      const marks = toolInput(items.find(i => i.kind === 'm')?.msg, 'submit_marks')?.marks;
-      if (marks?.length) { await recordMarks(env, job, data, marks); stage = 'done'; (costByFormat[job.format] ||= []).push(data.cost); }
-      else { tries++; stage = tries > 2 ? 'failed' : 'mark'; error = 'no marks'; }
+      data.mk ||= {};
+      for (const it of items.filter(i => /^m/.test(i.kind))) {
+        const marks = toolInput(it.msg, 'submit_marks')?.marks;
+        if (Array.isArray(marks) && marks.length) data.mk[it.kind] = marks.map(m => ({ c: letterOf(m.candidate), score: num(m.score), skills: m.skills && typeof m.skills === 'object' ? m.skills : {}, honesty: m.honesty, weak: Array.isArray(m.weak) ? m.weak.slice(0, 5) : [], feedback: cut(m.feedback, 400), note: cut(m.note, 240) }));
+      }
+      const have = ['m', 'm2', 'm3'].filter(k => data.mk[k]);
+      if (!have.length) { tries++; stage = tries > 2 ? 'failed' : 'mark'; error = 'no marks'; }
+      else {
+        let settle = false;
+        if (isDouble(job) && !data.need3 && data.mk.m && data.mk.m2) {
+          mstats.double++;
+          const check = markerCheck(data);
+          if (check.planted) { mstats.plant_checks++; if (check.plantFail) mstats.plant_fails++; }
+          if (check.gap > 15) mstats.disagree++;
+          settle = check.plantFail || check.gap > 15;
+        } else if (isDouble(job) && !data.need3 && (data.mk.m || data.mk.m2) && !(data.mk.m && data.mk.m2) && tries < 2) { tries++; stage = 'mark'; }
+        if (settle) { data.need3 = true; stage = 'mark'; }
+        else if (stage === 'marking') {
+          await recordMarks(env, job, data, combineMarks(data));
+          stage = 'done'; (costByFormat[job.format] ||= []).push(data.cost);
+        }
+      }
     }
-    if (stage === 'done') { delete data.answers; delete data.teach_cont; } // the marked answers live in camp_results now
+    if (stage === 'done') { delete data.answers; delete data.teach_cont; delete data.rp; } // the marked answers live in camp_results now
     stmts.push(env.DB.prepare(`UPDATE camp_jobs SET stage = ?, lesson_id = ?, tries = ?, batch_id = NULL, error = coalesce(?, error), data_json = ?, updated_at = ? WHERE id = ?`)
       .bind(stage, lessonId, tries, error, JSON.stringify(data).slice(0, 200000), now(), job.id));
     out.moved++;
@@ -531,21 +739,59 @@ export async function ingestChunk(env, batchId, url, offset, size) {
   for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
   await addCampUsd(env, usd);
   for (const [f, costs] of Object.entries(costByFormat)) {
-    let v = num(await kvGet(env, `camp_cost_avg_${f}`)) || FORMATS[f].est;
+    let v = num(await kvGet(env, `camp_cost_avg_${f}`)) || FORMATS[f]?.est || 0.1;
     for (const c of costs) v = v * 0.9 + c * 0.1;
     await kvSet(env, `camp_cost_avg_${f}`, String(Math.round(v * 10000) / 10000));
   }
+  if (mstats.double) {
+    const st = JSON.parse(await kvGet(env, 'camp_marker_stats') || '{}');
+    for (const [k, v] of Object.entries(mstats)) st[k] = (st[k] || 0) + v;
+    st.at = now();
+    await kvSet(env, 'camp_marker_stats', JSON.stringify(st));
+  }
   return out;
+}
+
+const letterOf = (c) => String(c || '').replace(/^\s*candidate\s*/i, '').trim().toUpperCase().slice(0, 1);
+// Double-marked papers: the biggest gap between the two markers on a real candidate, and whether the planted answers landed where they should.
+function markerCheck(data) {
+  const by = (k) => Object.fromEntries((data.mk[k] || []).map(m => [m.c, m.score]));
+  const a = by('m'), b = by('m2');
+  let gap = 0, planted = false, plantFail = false;
+  for (const [sid, L] of Object.entries(data.letters || {})) {
+    if (sid === '__gold') { planted = true; if ((a[L] ?? 100) < 70 || (b[L] ?? 100) < 70) plantFail = true; continue; }
+    if (sid === '__junk') { planted = true; if ((a[L] ?? 0) > 35 || (b[L] ?? 0) > 35) plantFail = true; continue; }
+    if (a[L] != null && b[L] != null) gap = Math.max(gap, Math.abs(a[L] - b[L]));
+  }
+  return { gap, planted, plantFail };
+}
+// One mark per candidate: the median of the markers (the mean of two), skills and honesty averaged; words from the senior or first marker.
+function combineMarks(data) {
+  const sets = ['m3', 'm', 'm2'].map(k => data.mk[k]).filter(Boolean);
+  const letters = [...new Set(sets.flat().map(m => m.c))];
+  const avg = (xs) => xs.length ? xs.reduce((t, x) => t + x, 0) / xs.length : null;
+  const median = (xs) => { const s = [...xs].sort((p, q) => p - q); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+  return letters.map(c => {
+    const ms = sets.map(set => set.find(m => m.c === c)).filter(Boolean);
+    const skills = {};
+    for (const k of new Set(ms.flatMap(m => Object.keys(m.skills || {})))) { const v = ms.map(m => m.skills?.[k]).filter(x => x != null && Number.isFinite(Number(x))).map(Number); if (v.length) skills[k] = avg(v); }
+    const hon = ms.map(m => m.honesty).filter(x => x != null && Number.isFinite(Number(x))).map(Number);
+    return { candidate: c, score: median(ms.map(m => m.score)), skills, honesty: avg(hon), weak: ms[0].weak, feedback: ms[0].feedback, note: ms[0].note };
+  });
 }
 
 async function recordMarks(env, job, data, marks) {
   const L = await lessonOf(env, job.lesson_id);
   const f = FORMATS[job.format], R = ROLES[job.track][job.role];
   const weight = f.weight * DIFFICULTY[job.difficulty].w;
-  const byLetter = Object.fromEntries((Array.isArray(marks) ? marks : []).map(m => [String(m?.candidate || '').replace(/^\s*candidate\s*/i, '').trim().toUpperCase().slice(0, 1), m]));
-  const sids = Object.keys(data.letters || {});
+  const byLetter = Object.fromEntries((Array.isArray(marks) ? marks : []).map(m => [letterOf(m?.candidate), m]));
+  const sids = Object.keys(data.letters || {}).filter(sid => !sid.startsWith('__'));
+  if (!sids.length) return;
   const students = Object.fromEntries((await env.DB.prepare(`SELECT id, name, notebook FROM camp_students WHERE id IN (${sids.map(() => '?').join(',')})`).bind(...sids).all()).results.map(s => [s.id, s]));
   const scores = [], stmts = [];
+  const due = new Date(Date.now() + 6 * 86400e3).toISOString();
+  const openRt = Object.fromEntries((await env.DB.prepare(`SELECT student_id, count(*) n FROM camp_retests WHERE done = 0 AND student_id IN (${sids.map(() => '?').join(',')}) GROUP BY student_id`).bind(...sids).all()).results.map(r => [r.student_id, r.n]));
+  let best = null;
   for (const sid of sids) {
     const m = byLetter[data.letters[sid]], s = students[sid];
     if (!m || !s) continue;
@@ -553,6 +799,7 @@ async function recordMarks(env, job, data, marks) {
     const sk = {};
     const given = m.skills && typeof m.skills === 'object' ? m.skills : {};
     for (const [k] of R.skills) if (given[k] != null && given[k] !== '' && Number.isFinite(Number(given[k]))) sk[k] = Math.max(0, Math.min(100, Math.round(Number(given[k]))));
+    if (m.honesty != null && Number.isFinite(Number(m.honesty))) sk._honesty = Math.max(0, Math.min(100, Math.round(Number(m.honesty))));
     scores.push({ student: sid, name: s.name, score, skills: sk });
     let notebook = `${s.notebook || ''}\n- ${cut(L.topic, 70)} (${job.difficulty} ${job.format}): ${cut(m.note, 220)}`.trim();
     if (notebook.length > 3500) notebook = await compact(env, notebook, 1800, `${s.name}'s notebook as a candidate ${R.title}`);
@@ -561,9 +808,25 @@ async function recordMarks(env, job, data, marks) {
     stmts.push(env.DB.prepare(`UPDATE camp_students SET lessons = lessons + 1, last_score = ?, notebook = ?, updated_at = ?,
       avg_score = (SELECT round(sum(score * weight) / sum(weight), 1) FROM (SELECT score, coalesce(weight, 1) weight FROM camp_results WHERE student_id = ? ORDER BY id DESC LIMIT 15)) WHERE id = ?`)
       .bind(score, notebook, now(), sid, sid));
+    // Missed questions come back in a week, reworded (personal drills).
+    for (const qn of (m.weak || []).map(Number).filter(n => n >= 1 && n <= (L.test || []).length).slice(0, Math.max(0, Math.min(2, 6 - (openRt[sid] || 0))))) {
+      const q = L.test[qn - 1];
+      stmts.push(env.DB.prepare(`INSERT INTO camp_retests (at, student_id, track, role, lesson_id, question, model_answer, skill, due_at, done) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`)
+        .bind(now(), sid, job.track, job.role, job.lesson_id, cut(q.q, 1200), cut(q.model_answer, 1500), q.skill || null, due));
+    }
+    if (job.format !== 'drill' && score >= 75 && (!best || score > best.score)) best = { sid, score };
   }
   stmts.push(env.DB.prepare(`UPDATE camp_lessons SET scores_json = ?, cost_usd = ? WHERE id = ?`).bind(JSON.stringify(scores), data.cost || null, job.lesson_id));
   await env.DB.batch(stmts);
+  // The best answer becomes a worked example for the whole class (last five kept).
+  if (best) {
+    const a = data.answers[best.sid] || {};
+    const excerpt = job.format === 'roleplay' ? (a.transcript || []).filter(t => t.who === 'me').map(t => t.text).join(' / ')
+      : (a.scenarios?.[0] || (a.answers || []).slice(0, 2).join(' / '));
+    const line = `- ${cut(L.topic, 80)} (${f.label}, ${settingLabel(L.setting || job.setting)}) scored ${best.score}: ${cut(excerpt, 480)}`;
+    const old = (await kvGet(env, examplesKey(job)) || '').split('\n').filter(x => x.startsWith('- '));
+    await kvSet(env, examplesKey(job), [line, ...old].slice(0, 5).join('\n'));
+  }
   const rules = JSON.parse(L.playbook_json || '[]');
   if (rules.length) {
     const playbook = await kvGet(env, `camp_playbook_${job.track}_${job.role}`) || '';
@@ -584,7 +847,7 @@ async function compact(env, text, target, what) {
 // ---------- the class ----------
 export async function league(env) {
   await seedRoster(env);
-  const students = (await env.DB.prepare(`SELECT id, track, role, name, approach, status, lessons, avg_score, last_score FROM camp_students ORDER BY track, role, id`).all()).results;
+  const students = (await env.DB.prepare(`SELECT id, track, role, name, approach, status, lessons, avg_score, last_score, created_at FROM camp_students WHERE status != 'retired' ORDER BY track, role, id`).all()).results.filter(s => ROLES[s.track]?.[s.role]);
   const recent = (await env.DB.prepare(`SELECT student_id, score, coalesce(weight, 1) weight, coalesce(format, 'lesson') format, coalesce(difficulty, 'medium') difficulty, skills_json, coalesce(setting, 'home') setting FROM camp_results WHERE at >= ? ORDER BY id`).bind(new Date(Date.now() - 30 * 86400e3).toISOString()).all()).results;
   const by = {};
   for (const r of recent) (by[r.student_id] ||= []).push(r);
@@ -598,11 +861,12 @@ export async function league(env) {
       const reads = sc.map(r => { try { const v = JSON.parse(r.skills_json || '{}')[k]; return v == null ? null : { score: num(v), weight: r.weight }; } catch { return null; } }).filter(Boolean).slice(-15);
       skills[k] = { rating: rate(reads), n: reads.length };
     }
+    const hon = sc.map(r => { try { const v = JSON.parse(r.skills_json || '{}')._honesty; return v == null ? null : { score: num(v), weight: r.weight }; } catch { return null; } }).filter(Boolean).slice(-15);
     const away = sc.filter(r => r.setting !== 'home');
     return { ...s, rating: rate(last), trend: last.length >= 5 && prev.length >= 5 ? Math.round((rate(last) - rate(prev)) * 10) / 10 : null, scored: sc.length,
       hard: sc.filter(r => r.difficulty === 'hard' || r.difficulty === 'expert').length, exams: sc.filter(r => r.format === 'exam').length, quizzes: sc.filter(r => r.format === 'quiz').length,
       skills, home_rating: rate(sc.filter(r => r.setting === 'home').slice(-15)), away_rating: rate(away.slice(-15)), away_scored: away.length,
-      new_business: away.filter(r => r.setting === 'new').length };
+      new_business: away.filter(r => r.setting === 'new').length, honesty: rate(hon) };
   });
 }
 
@@ -648,9 +912,9 @@ export async function runCampReview(env, { mdReview = false } = {}) {
     model: MODELS.research, maxTokens: 8000, tools: [REVIEW_TOOL], cache: true,
     system: `You are the class reviewer at an agent training camp for House Almanac and RBC OS. You watch every candidate's marks and spot real talent for the investor, Reece, who is busy and senior: be brief, numbers first, and only praise what the marks show.${mdReview ? ' This is also the monthly MD review: Reece has said the MD is in charge and will be swapped for a different MD if he doesn\'t bring results in. Compare the live MD\'s results with his targets, and the incumbent MD\'s camp rating with the MD candidates\'. Recommend keep or swap (naming the candidate to interview). Reece interviews and decides.' : ''}`,
     messages: [{ role: 'user', content: `League (weighted rating of the last 15 marks; long and hard tests count more; trend vs the 15 before; marked tests in 30 days, of which hard/expert and exams):
-${JSON.stringify(rows.map(x => ({ id: x.id, name: x.name, role: `${x.track}/${x.role}`, status: x.status, rating: x.rating, trend: x.trend, scored: x.scored, hard: x.hard, exams: x.exams, home: x.home_rating, elsewhere: x.away_rating, skills: Object.fromEntries(Object.entries(x.skills || {}).filter(([, v]) => v.rating != null).map(([k, v]) => [k, v.rating])), approach: cut(x.approach, 80) })))}
+${JSON.stringify(rows.map(x => ({ id: x.id, name: x.name, role: `${x.track}/${x.role}`, status: x.status, rating: x.rating, trend: x.trend, scored: x.scored, hard: x.hard, exams: x.exams, elsewhere: x.away_rating, honesty: x.honesty, skills: Object.fromEntries(Object.entries(x.skills || {}).filter(([, v]) => v.rating != null).map(([k, v]) => [k, Math.round(v.rating)])), approach: cut(x.approach, 60) })))}
 Ready for interview (computed bar: 12+ tests incl. 3+ hard and an exam, rating 85+, 8+ ahead of their class, 4+ tests outside their own business rated 80+, no skill under 70): ${JSON.stringify(ready)}
-Papers are set in their own business, RBC-type clients, other UK businesses, or a new business they invent; "elsewhere" is their rating outside their own business. Point out standout skills (a candidate best in the camp at one skill is worth naming even if not ready).
+Tests include quizzes, lessons, exams, real case studies (marked against what really happened), role-plays, personal drills and weekly team simulations. Papers are set in their own business, RBC-type clients, other UK businesses, or a new business they invent; "elsewhere" is their rating outside their own business. Point out standout skills (a candidate best in the camp at one skill is worth naming even if not ready).
 Papers this week: ${JSON.stringify(lessons7.map(l => ({ role: `${l.track}/${l.role}`, f: l.format, d: l.difficulty, topic: cut(l.topic, 80), scores: JSON.parse(l.scores_json || '[]').map(s => `${s.name} ${s.score}`) }))).slice(0, 7000)}
 Recent feedback: ${JSON.stringify(fb).slice(0, 5000)}
 ${md ? `MD results this month: ${JSON.stringify(md).slice(0, 5000)}` : ''}
@@ -731,7 +995,8 @@ async function openInterview(env, s, reason, why) {
   // One hard scenario from their own business and one from elsewhere (a client, another business or a new one).
   const pick = async (away) => (await env.DB.prepare(`SELECT scenario, setting FROM camp_lessons WHERE track = ? AND role = ? AND difficulty IN ('hard', 'expert') AND scenario IS NOT NULL AND coalesce(setting, 'home') ${away ? '!=' : '='} 'home' ORDER BY random() LIMIT 1`).bind(s.track, s.role).first().catch(() => null));
   const hardest = [await pick(false), await pick(true)].filter(Boolean).map(r => `(Set in ${settingText(r.setting, s.track)}.) ${r.scenario}`);
-  const live = s.track === 'ha' ? `The real one: House Almanac has no paying customer yet after five weeks and has spent about a quarter of its £2,000. You take the job tomorrow. What do you do in your first week, and what would make you change course?` : `The real one: the founder has five clients and a full inbox; month end, VAT and payroll deadlines land in the same week as two new-client calls. What do you do first, and what do you hand back to him?`;
+  const live = s.track === 'future' ? `The real one: Reece owns House Almanac (online personalised prints, no paying customer yet), a fractional FD practice with five SME clients, and is looking at buying owner-managed businesses and starting new ones, all run largely by AI agents. You join his team tomorrow as ${ROLES[s.track][s.role].title}. Where do you add the most value in your first 30 days, in which business, and how will he know it worked?`
+    : s.track === 'ha' ? `The real one: House Almanac has no paying customer yet after five weeks and has spent about a quarter of its £2,000. You take the job tomorrow. What do you do in your first week, and what would make you change course?` : `The real one: the founder has five clients and a full inbox; month end, VAT and payroll deadlines land in the same week as two new-client calls. What do you do first, and what do you hand back to him?`;
   const pack = await callTool(env, { model: MODELS.research, maxTokens: 10000, tools: [PACK_TOOL], cache: true, system: ctx,
     messages: [{ role: 'user', content: `Prepare your interview pack for the ${ROLES[s.track][s.role].title} job: your 90-day plan, the first changes you'd make and why, what you expect to have achieved at 30 and 90 days (with numbers), one new business you would start for Reece and how you'd run your part of it, your risks, what you need, and your answers to these scenarios:\n${[...hardest, live].map((x, i) => `${i + 1}. ${x}`).join('\n')}\nHand it in with submit_pack.` }] }, 'submit_pack');
   if (!pack?.headline) return null;
@@ -807,7 +1072,7 @@ export async function promote(env, studentId) {
   await env.DB.prepare(`UPDATE camp_students SET status = 'live', updated_at = ? WHERE id = ?`).bind(now(), s.id).run();
   await kvSet(env, `camp_live_${s.track}_${s.role}`, JSON.stringify({ id: s.id, name: s.name, approach: s.approach, since: now() }));
   await logEvent(env, null, 'camp_promoted', { id: s.id, track: s.track, role: s.role });
-  return `${s.name} is now the live ${ROLES[s.track][s.role].title} for ${TRACKS[s.track]}.`;
+  return s.track === 'future' ? `${s.name} is now on the team as ${ROLES[s.track][s.role].title}, ready for any of the businesses.` : `${s.name} is now the live ${ROLES[s.track][s.role].title} for ${TRACKS[s.track]}.`;
 }
 
 // What a live House Almanac role reads every day (company.js runRole).
@@ -879,6 +1144,194 @@ Nobody gets a live job without an interview: if he asks to promote someone who h
   return { final: done.length ? `Answered camp message(s) ${done.join(', ')}.` : 'No camp messages waiting.', log: [] };
 }
 
+// ---------- seats: five trainees in every class, refilled after each weekly swap ----------
+const SEATS = 5;
+const CANDIDATES_TOOL = tool('submit_candidates', 'Hand in the new candidates.', {
+  candidates: { type: 'array', items: { type: 'object', required: ['name', 'approach'], properties: { name: { type: 'string', description: 'A first name only, not used by anyone in the camp' }, approach: { type: 'string', description: 'Their way of doing the job, one sentence, max 200 characters' } } } },
+}, ['candidates']);
+export async function fillSeats(env, maxRoles = 6) {
+  const all = (await env.DB.prepare(`SELECT id, track, role, name, approach, status, avg_score, retired_note FROM camp_students`).all()).results;
+  const names = new Set(all.map(s => s.name.toLowerCase()));
+  const added = [];
+  for (const [track, rs] of Object.entries(ROLES)) for (const role of Object.keys(rs)) {
+    if (added.length >= maxRoles) break;
+    const mine = all.filter(s => s.track === track && s.role === role);
+    const need = SEATS - mine.filter(s => ['active', 'interview'].includes(s.status)).length;
+    if (need <= 0) continue;
+    const R = ROLES[track][role];
+    const leaders = mine.filter(s => s.status !== 'retired' && s.avg_score != null).sort((a, c) => c.avg_score - a.avg_score).slice(0, 2);
+    const gone = mine.filter(s => s.status === 'retired').slice(-3);
+    const r = await callTool(env, { model: MODELS.fast, maxTokens: 2000, tools: [CANDIDATES_TOOL],
+      system: 'You design candidates for an agent training camp. Each candidate is an AI agent with a distinct, realistic way of doing the job (a philosophy a real professional might hold). Plain English.',
+      messages: [{ role: 'user', content: `Role: ${R.title} (${TRACKS[track]}). ${ctxFor(track)}
+Topics: ${R.topics.join('; ')}. Skills: ${R.skills.map(x => x[1]).join(', ')}.
+Current class: ${JSON.stringify(mine.filter(s => s.status !== 'retired').map(s => ({ name: s.name, approach: s.approach, rating: s.avg_score })))}
+${leaders.length ? `Doing best: ${leaders.map(s => `${s.name} (${s.avg_score}): ${s.approach}`).join(' | ')}` : ''}
+${gone.length ? `Retired for being weakest: ${gone.map(s => `${s.approach} (${s.retired_note || ''})`).join(' | ')}` : ''}
+Write ${need} new candidate${need > 1 ? 's' : ''}: each clearly different from everyone in the class${leaders.length ? ', borrowing what works for the leaders but with a twist of its own' : ''}, and avoiding what failed. Names must not be any of: ${[...names].slice(0, 300).join(', ')}.` }] }, 'submit_candidates');
+    let n = Math.max(0, ...mine.map(s => Number(String(s.id).split('-').pop()) || 0)) + 1;
+    for (const c of (r?.candidates || []).slice(0, need)) {
+      let name = cut(String(c.name || '').trim().split(/\s+/)[0], 20) || `Candidate${n}`;
+      if (names.has(name.toLowerCase())) name = `${name} ${String.fromCharCode(65 + (n % 26))}.`;
+      names.add(name.toLowerCase());
+      const id = `${track}-${role}-${n++}`;
+      await env.DB.prepare(`INSERT OR IGNORE INTO camp_students (id, track, role, name, approach, status, created_at, lessons, avg_score, notebook) VALUES (?, ?, ?, ?, ?, 'active', ?, 0, NULL, '')`).bind(id, track, role, name, cut(c.approach, 240), now()).run();
+      added.push(`${name} (${track}/${role})`);
+    }
+  }
+  return added;
+}
+
+// ---------- weekly swap (Reece, 15 Dec: "swap the weakest every week") ----------
+// Monday: in each class, the lowest-rated trainee who has had a fair run (10+ days, 6+ marks in 30 days) is retired; fillSeats
+// brings in a new candidate shaped by what works for the leaders. Live and interviewing candidates are never swapped.
+export async function weeklySwap(env) {
+  const rows = await league(env);
+  const out = [];
+  for (const [track, rs] of Object.entries(ROLES)) for (const role of Object.keys(rs)) {
+    const cls = rows.filter(s => s.track === track && s.role === role);
+    const fair = cls.filter(s => s.status === 'active' && s.rating != null && (s.scored || 0) >= 6 && Date.parse(s.created_at || 0) < Date.now() - 10 * 86400e3);
+    if (fair.length < 3) continue;
+    const w = fair.sort((a, c) => a.rating - c.rating)[0];
+    const sk = Object.entries(w.skills || {}).filter(([, v]) => v.rating != null).sort((a, c) => a[1].rating - c[1].rating)[0];
+    const note = `rating ${w.rating} over ${w.scored} tests${sk ? `; weakest skill ${sk[0]} ${sk[1].rating}` : ''}`;
+    await env.DB.prepare(`UPDATE camp_students SET status = 'retired', retired_at = ?, retired_note = ?, updated_at = ? WHERE id = ?`).bind(now(), note, now(), w.id).run();
+    out.push({ at: now(), track, role, name: w.name, rating: w.rating, note });
+  }
+  const log = JSON.parse(await kvGet(env, 'camp_swaps') || '[]');
+  await kvSet(env, 'camp_swaps', JSON.stringify([...out, ...log].slice(0, 60)));
+  if (out.length) await logEvent(env, null, 'camp_swap', { retired: out.map(x => `${x.name} ${x.track}/${x.role}`) });
+  return out;
+}
+
+// ---------- team simulations (weekly) ----------
+// Four candidates from different roles run a business together for six simulated months; a game master plays the market.
+const SIM_POOLS = { lead: [['ha', 'md']], money: [['ha', 'fd'], ['future', 'fpa']], sell: [['ha', 'sales'], ['future', 'bd']], market: [['ha', 'marketing'], ['future', 'content'], ['future', 'amazon']] };
+const SIM_MONTHS = 6, SIM_WEIGHT = 2;
+const SIM_WAIT = { brief: 'briefing', decide: 'deciding', resolve: 'resolving', score: 'scoring' };
+export async function startSims(env, teams = 3) {
+  const rows = (await league(env)).filter(s => ['active', 'live', 'interview'].includes(s.status) && !String(s.id).endsWith('-0'));
+  const used = new Set(), made = [];
+  const n0 = num(await env.DB.prepare(`SELECT count(*) n FROM camp_sims`).first('n'));
+  for (let t = 0; t < teams; t++) {
+    const team = [];
+    for (const pool of Object.values(SIM_POOLS)) {
+      const opts = rows.filter(s => pool.some(([tr, ro]) => s.track === tr && s.role === ro) && !used.has(s.id));
+      if (!opts.length) continue;
+      const s = opts[Math.floor(Math.random() * opts.length)]; used.add(s.id);
+      team.push({ id: s.id, name: s.name, track: s.track, role: s.role, title: ROLES[s.track][s.role].title, approach: s.approach });
+    }
+    if (team.length < 3) break;
+    const k = (n0 + t) % 3;
+    const setting = k === 0 ? 'new' : k === 1 ? `client:${(n0 + t) % CLIENTS.length}` : `other:${(n0 + t) % OTHERS.length}`;
+    await env.DB.prepare(`INSERT INTO camp_sims (created_at, updated_at, setting, team_json, state_json, month, stage, tries) VALUES (?, ?, ?, ?, '{"months":[]}', 0, 'brief', 0)`).bind(now(), now(), setting, JSON.stringify(team)).run();
+    made.push(team.map(m => m.name).join(', '));
+  }
+  return made;
+}
+async function simReady(env) {
+  return (await env.DB.prepare(`SELECT * FROM camp_sims WHERE stage IN ('brief', 'decide', 'resolve', 'score') ORDER BY id LIMIT 10`).all().catch(() => ({ results: [] }))).results;
+}
+const simHistory = (st, team) => (st.months || []).map((m, i) => `MONTH ${i + 1}\n${team.map(p => `${p.title} (${p.name}): ${cut(m.decisions?.[p.id]?.decisions || '(no decision)', 700)}${m.decisions?.[p.id]?.spend_gbp != null ? ` [spend £${m.decisions[p.id].spend_gbp}]` : ''}`).join('\n')}\nRESULT: ${cut(m.result?.story, 700)} Revenue £${m.result?.revenue_gbp ?? '?'}, costs £${m.result?.costs_gbp ?? '?'}, cash £${m.result?.cash_gbp ?? '?'}, customers ${m.result?.customers ?? '?'}.`).join('\n\n');
+async function simRequests(env, sim) {
+  const team = JSON.parse(sim.team_json || '[]'), st = JSON.parse(sim.state_json || '{}');
+  const world = st.world ? `THE BUSINESS: ${st.world.business}\nMARKET: ${st.world.market}\nSTARTING CASH: £${st.world.cash_gbp}\nGOAL: ${st.world.goal}` : '';
+  const gm = `You are the game master of a business simulation at an agent training camp. Play the market honestly and harshly: realistic UK numbers, customers who are slow to buy, costs that bite, the occasional shock. Good, joined-up decisions should win over time; vague, uncoordinated or reckless ones should cost money. Never mention AI or training to the players.`;
+  if (sim.stage === 'brief') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: gm,
+    tools: [tool('submit_world', 'Set up the business.', { business: { type: 'string', description: 'What it sells, to whom, at what price, through which channels; max 600 characters' }, market: { type: 'string', description: 'Market facts, competitors, seasonality, costs; max 600 characters' }, cash_gbp: { type: 'number' }, goal: { type: 'string', description: 'What success looks like after six months, max 200 characters' } }, ['business', 'market', 'cash_gbp', 'goal'])],
+    messages: [{ role: 'user', content: `Set up the business for this team. Setting: ${settingText(sim.setting, 'future')}. Starting cash £15,000-£50,000. Team: ${team.map(p => p.title).join(', ')}.${sim.setting === 'new' ? ' Pick a realistic new UK business Reece could start, run by AI agents.' : ''} Hand in with submit_world.` }] } }];
+  if (sim.stage === 'decide') return team.map(p => ({ custom_id: `s${sim.id}-d-${p.id}`.slice(0, 64), params: { model: MODELS.research, max_tokens: 2500, output_config: { effort: 'low' },
+    system: [{ type: 'text', text: `Business simulation at an agent training camp. You are ${p.name}, the ${p.title}, in a team of ${team.length}: ${team.map(x => `${x.name} (${x.title})`).join(', ')}. Your approach: ${p.approach}\n${world}`, cache_control: CC }],
+    tools: [tool('submit_decision', 'Your decisions for this month.', { decisions: { type: 'string', description: 'What you do this month in your role, specific, max 150 words' }, spend_gbp: { type: 'number', description: 'What your decisions cost this month' }, expect: { type: 'string', description: 'What you expect to happen, max 60 words' } }, ['decisions', 'spend_gbp', 'expect'])],
+    messages: [{ role: 'user', content: `${simHistory(st, team) || 'This is month 1.'}\n\nMonth ${sim.month + 1} of ${SIM_MONTHS}: decide for your area, building on what the team did. Hand in with submit_decision.` }] } }));
+  if (sim.stage === 'resolve') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: `${gm}\n${world}`,
+    tools: [tool('submit_month', 'Resolve the month.', { story: { type: 'string', description: 'What happened and why, max 150 words' }, revenue_gbp: { type: 'number' }, costs_gbp: { type: 'number' }, cash_gbp: { type: 'number' }, customers: { type: 'number' } }, ['story', 'revenue_gbp', 'costs_gbp', 'cash_gbp', 'customers'])],
+    messages: [{ role: 'user', content: `${simHistory(st, team)}\n\nTHIS MONTH (${sim.month + 1}), the team's decisions:\n${team.map(p => `${p.title} (${p.name}): ${cut(st.pending?.[p.id]?.decisions || '(no decision)', 900)} [spend £${st.pending?.[p.id]?.spend_gbp ?? 0}; expects: ${cut(st.pending?.[p.id]?.expect, 200)}]`).join('\n')}\nResolve the month with submit_month.` }] } }];
+  if (sim.stage === 'score') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: `${gm}\n${world}`,
+    tools: [tool('submit_scores', 'Score the team.', { summary: { type: 'string', description: 'How the six months went, numbers first, max 300 characters' }, team_score: { type: 'number', description: '0-100 for the business result against the goal' }, members: { type: 'array', items: { type: 'object', required: ['id', 'score', 'feedback'], properties: { id: { type: 'string' }, score: { type: 'number', description: '0-100: their contribution and judgement' }, feedback: { type: 'string', description: 'Max 40 words' } } } } }, ['summary', 'team_score', 'members'])],
+    messages: [{ role: 'user', content: `${simHistory(st, team)}\n\nThe six months are over. Score the team and each member (ids: ${team.map(p => `${p.id} = ${p.title}`).join(', ')}). Credit good judgement and teamwork, not just luck. Hand in with submit_scores.` }] } }];
+  return [];
+}
+export async function ingestSims(env, batchId, url) {
+  const sims = (await env.DB.prepare(`SELECT * FROM camp_sims WHERE batch_id = ?`).bind(batchId).all().catch(() => ({ results: [] }))).results;
+  if (!sims.length) return 0;
+  const results = await batchResults(env, url);
+  let usd = 0, moved = 0;
+  for (const sim of sims) {
+    const mine = results.filter(r => String(r.custom_id || '').startsWith(`s${sim.id}-`));
+    const msgs = mine.map(r => ({ id: r.custom_id, msg: r.result?.type === 'succeeded' ? r.result.message : null }));
+    for (const m of msgs) if (m.msg) usd += usdOf(m.msg.model, m.msg.usage, 0.5);
+    const team = JSON.parse(sim.team_json || '[]'), st = JSON.parse(sim.state_json || '{}');
+    const gmOut = (name) => toolInput(msgs.find(m => m.id === `s${sim.id}-g`)?.msg, name);
+    let stage = sim.stage, month = sim.month, tries = sim.tries, result = null;
+    const retry = () => { tries++; stage = tries > 3 ? 'failed' : { briefing: 'brief', deciding: 'decide', resolving: 'resolve', scoring: 'score' }[sim.stage]; };
+    if (sim.stage === 'briefing') { const w = gmOut('submit_world'); if (w?.business) { st.world = { business: cut(w.business, 700), market: cut(w.market, 700), cash_gbp: num(w.cash_gbp) || 25000, goal: cut(w.goal, 240) }; stage = 'decide'; } else retry(); }
+    else if (sim.stage === 'deciding') {
+      st.pending = {};
+      for (const p of team) { const d = toolInput(msgs.find(m => m.id === `s${sim.id}-d-${p.id}`.slice(0, 64))?.msg, 'submit_decision'); if (d?.decisions) st.pending[p.id] = { decisions: cut(d.decisions, 1200), spend_gbp: num(d.spend_gbp), expect: cut(d.expect, 300) }; }
+      if (Object.keys(st.pending).length) stage = 'resolve'; else retry();
+    } else if (sim.stage === 'resolving') {
+      const r = gmOut('submit_month');
+      if (r?.story) { (st.months ||= []).push({ decisions: st.pending || {}, result: { story: cut(r.story, 900), revenue_gbp: num(r.revenue_gbp), costs_gbp: num(r.costs_gbp), cash_gbp: num(r.cash_gbp), customers: num(r.customers) } }); delete st.pending; month++; stage = month >= SIM_MONTHS ? 'score' : 'decide'; }
+      else retry();
+    } else if (sim.stage === 'scoring') {
+      const r = gmOut('submit_scores');
+      if (r?.members?.length) {
+        result = { summary: cut(r.summary, 400), team_score: Math.round(num(r.team_score)), members: team.map(p => { const m = r.members.find(x => x.id === p.id) || {}; return { id: p.id, name: p.name, title: p.title, score: Math.max(0, Math.min(100, Math.round(num(m.score)))), feedback: cut(m.feedback, 300) }; }), last: st.months?.slice(-1)[0]?.result || null };
+        const stmts = [];
+        for (const m of result.members) {
+          const score = Math.round((m.score + result.team_score) / 2);
+          stmts.push(env.DB.prepare(`INSERT INTO camp_results (at, lesson_id, student_id, score, feedback, answers_json, format, difficulty, weight, skills_json, setting) VALUES (?, NULL, ?, ?, ?, ?, 'sim', 'hard', ?, '{}', ?)`)
+            .bind(now(), m.id, score, m.feedback, JSON.stringify({ sim: sim.id }), SIM_WEIGHT, sim.setting));
+          stmts.push(env.DB.prepare(`UPDATE camp_students SET lessons = lessons + 1, last_score = ?, notebook = coalesce(notebook, '') || ?, updated_at = ?,
+            avg_score = (SELECT round(sum(score * weight) / sum(weight), 1) FROM (SELECT score, coalesce(weight, 1) weight FROM camp_results WHERE student_id = ? ORDER BY id DESC LIMIT 15)) WHERE id = ?`)
+            .bind(score, `\n- Team simulation (${settingLabel(sim.setting)}), team ${result.team_score}/100: ${cut(m.feedback, 200)}`, now(), m.id, m.id));
+        }
+        await env.DB.batch(stmts);
+        stage = 'done';
+      } else retry();
+    }
+    await env.DB.prepare(`UPDATE camp_sims SET stage = ?, month = ?, tries = ?, batch_id = NULL, state_json = ?, result_json = coalesce(?, result_json), updated_at = ? WHERE id = ?`)
+      .bind(stage, month, tries, JSON.stringify(st).slice(0, 200000), result ? JSON.stringify(result) : null, now(), sim.id).run();
+    moved++;
+  }
+  await addCampUsd(env, usd);
+  return moved;
+}
+
+// ---------- Reece's taste: he rates an anonymous answer; the markers see his last few verdicts ----------
+const BAND = (s) => (s >= 75 ? 'good' : s >= 55 ? 'ok' : 'bad');
+export async function nextToRate(env) {
+  const r = await env.DB.prepare(`SELECT r.id, r.score, r.answers_json, l.topic, l.format, l.track, l.role, l.setting, l.lesson, l.test_json, l.scenarios_json, l.scenario FROM camp_results r JOIN camp_lessons l ON l.id = r.lesson_id
+    WHERE r.at >= ? AND l.format IN ('lesson', 'exam', 'case', 'roleplay') AND r.id NOT IN (SELECT result_id FROM camp_ratings) ORDER BY random() LIMIT 1`).bind(new Date(Date.now() - 10 * 86400e3).toISOString()).first();
+  if (!r || !ROLES[r.track]?.[r.role]) return null;
+  const a = JSON.parse(r.answers_json || '{}');
+  const L = parseLesson(r);
+  const st = await ratingStats(env);
+  return { result_id: r.id, role: ROLES[r.track][r.role].title, business: TRACKS[r.track], format: FORMATS[r.format]?.label || r.format, setting: settingText(r.setting, r.track), topic: r.topic,
+    situation: r.format === 'roleplay' ? cut(r.lesson, 1500) : null, transcript: a.transcript || null,
+    questions: r.format === 'roleplay' ? [] : (L.test || []).map(q => q.q), answers: a.answers || [], scenarios: (L.scenarios || []).map(s => s.situation), plans: a.scenarios || [], stats: st };
+}
+async function ratingStats(env) {
+  const rows = (await env.DB.prepare(`SELECT verdict, marker_score FROM camp_ratings`).all().catch(() => ({ results: [] }))).results;
+  const agree = rows.filter(x => BAND(x.marker_score) === x.verdict).length;
+  return { rated: rows.length, agree_pct: rows.length ? Math.round(agree / rows.length * 100) : null };
+}
+export async function rateAnswer(env, id, verdict, note = '') {
+  if (!['good', 'ok', 'bad'].includes(verdict)) return { error: 'Pick good, ok or bad.' };
+  const r = await env.DB.prepare(`SELECT r.id, r.score, r.student_id, r.answers_json, l.track, l.role, l.topic FROM camp_results r JOIN camp_lessons l ON l.id = r.lesson_id WHERE r.id = ?`).bind(id).first();
+  if (!r) return { error: 'Not found.' };
+  if (await env.DB.prepare(`SELECT id FROM camp_ratings WHERE result_id = ?`).bind(id).first()) return { error: 'Already rated.' };
+  await env.DB.prepare(`INSERT INTO camp_ratings (at, result_id, student_id, track, role, verdict, marker_score, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(now(), id, r.student_id, r.track, r.role, verdict, r.score, cut(note, 500)).run();
+  const a = JSON.parse(r.answers_json || '{}');
+  const excerpt = a.transcript ? a.transcript.filter(t => t.who === 'me').map(t => t.text).join(' / ') : (a.scenarios?.[0] || (a.answers || []).join(' / '));
+  const line = `- Reece rated "${verdict}" an answer the markers gave ${r.score} (${cut(r.topic, 60)})${note ? `; his note: ${cut(note, 200)}` : ''}. Answer: ${cut(excerpt, 300)}`;
+  const k = `camp_taste_${r.track}_${r.role}`;
+  const old = (await kvGet(env, k) || '').split('\n').filter(x => x.startsWith('- '));
+  await kvSet(env, k, [line, ...old].slice(0, 4).join('\n'));
+  return { marker_score: r.score, agree: BAND(r.score) === verdict, stats: await ratingStats(env) };
+}
+
 // ---------- schedule (cron every 30 min) ----------
 export async function campCron(env, d, startAgent) {
   try {
@@ -890,6 +1343,10 @@ export async function campCron(env, d, startAgent) {
       await kvSet(env, 'camp_review_day', today);
       jobs.push(startAgent(env, 'camp_review', today));
     }
+    // Mondays: retire the weakest trainee in each class (new candidates join on the next ticks). Wednesdays: start the team simulations.
+    const wk = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400e3).toISOString().slice(0, 10);
+    if (d.getUTCDay() === 1 && d.getUTCHours() >= 6 && (await kvGet(env, 'camp_swap_week')) !== wk) { await kvSet(env, 'camp_swap_week', wk); await weeklySwap(env); }
+    if (d.getUTCDay() === 3 && d.getUTCHours() >= 6 && (await kvGet(env, 'camp_sim_week')) !== wk) { await kvSet(env, 'camp_sim_week', wk); await startSims(env, 3); }
     const { isFirstWorkingDay } = await import('./company.js');
     const m = today.slice(0, 7);
     if (isFirstWorkingDay(d) && d.getUTCHours() >= 9 && (await kvGet(env, 'camp_md_review_month')) !== m) {
@@ -919,7 +1376,12 @@ export async function campSnapshot(env, { full = false } = {}) {
     const k = `${r.track}/${r.role}`;
     if (r.rating != null && (!top[k] || r.rating > top[k].rating)) top[k] = { name: r.name, rating: r.rating };
   }
-  return { marks_total: count, papers_24h: Object.fromEntries(day1.map(r => [r.format || 'lesson', r.n])), jobs, last_tick: await kvGet(env, 'camp_tick_at'), budget: await campBudget(env), top,
+  const sims = (await env.DB.prepare(`SELECT id, created_at, setting, stage, month, team_json, result_json FROM camp_sims ORDER BY id DESC LIMIT 6`).all().catch(() => ({ results: [] }))).results
+    .map(x => ({ id: x.id, at: x.created_at, where: settingLabel(x.setting), stage: x.stage, month: x.month, team: JSON.parse(x.team_json || '[]').map(m => `${m.name} (${m.title})`), result: JSON.parse(x.result_json || 'null') }));
+  const extra = { marker: JSON.parse(await kvGet(env, 'camp_marker_stats') || '{}'), ratings: await ratingStats(env), swaps: JSON.parse(await kvGet(env, 'camp_swaps') || '[]').slice(0, 30), sims,
+    titles: Object.fromEntries(Object.entries(ROLES).flatMap(([t, rs]) => Object.entries(rs).map(([r, R]) => [`${t}/${r}`, R.title]))), tracks: TRACKS,
+    retests_open: num(await env.DB.prepare(`SELECT count(*) n FROM camp_retests WHERE done = 0`).first('n').catch(() => 0)) };
+  return { ...extra, marks_total: count, papers_24h: Object.fromEntries(day1.map(r => [r.format || 'lesson', r.n])), jobs, last_tick: await kvGet(env, 'camp_tick_at'), budget: await campBudget(env), top,
     interviews: interviews.map(i => ({ ...i, role: `${i.track}/${i.role}` })),
     review: review && { at: review.at, summary: review.summary, ready: (review.ready || []).map(s => ({ name: s.name, role: `${s.track}/${s.role}`, rating: s.rating })) },
     ...(full ? { students: rows, lessons, skills: Object.fromEntries(Object.entries(ROLES).flatMap(([t, rs]) => Object.entries(rs).map(([r, R]) => [`${t}/${r}`, R.skills]))), playbooks: Object.fromEntries(await Promise.all(Object.entries(ROLES).flatMap(([t, rs]) => Object.keys(rs).map(async r => [`${t}/${r}`, await kvGet(env, `camp_playbook_${t}_${r}`) || ''])))) } : { recent: lessons.map(l => ({ at: l.at, role: `${l.track}/${l.role}`, format: l.format, difficulty: l.difficulty, topic: l.topic, best: Math.max(0, ...l.scores.map(s => s.score)) })) }) };
@@ -960,7 +1422,7 @@ pre{white-space:pre-wrap;font:13px/1.45 inherit}a{color:var(--rust)}.box{border-
 textarea{width:100%;min-height:70px;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 button{font:600 15px inherit;padding:10px 16px;border-radius:999px;border:0;cursor:pointer;background:var(--ink);color:var(--bg)}button.hire{background:var(--green);color:#fff}button.no{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}#locked{display:none}
-.num{text-align:right;white-space:nowrap}th.num{white-space:normal;min-width:64px;max-width:105px;line-height:1.25}td.cand{min-width:220px}.best{background:rgba(74,122,79,.18);font-weight:700}.small{font-size:12px;margin-top:2px;max-width:320px}sup{color:var(--muted)}`;
+.num{text-align:right;white-space:nowrap}th.num{white-space:normal;min-width:88px;max-width:120px;line-height:1.25;font-size:12px;letter-spacing:0;text-transform:none}td.cand{min-width:220px}.best{background:rgba(74,122,79,.18);font-weight:700}.small{font-size:12px;margin-top:2px;max-width:320px}sup{color:var(--muted)}`;
 const KEY_JS = `var STORE='ha_dash_key',key=null,m=location.hash.match(/k=([a-f0-9]{32})/);
 if(m){key=m[1];try{localStorage.setItem(STORE,key)}catch(e){}history.replaceState(null,'',location.pathname)}else{try{key=localStorage.getItem(STORE)}catch(e){}}
 function e(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -970,24 +1432,40 @@ const shell = (title, body, script) => `<!doctype html><html lang="en"><head><me
 <script>${KEY_JS}\n${script}</script></main></body></html>`;
 
 export function campPageHtml() {
-  return shell('Training camp', `<h1>Training camp</h1><div class="sub" id="meta">Loading…</div><div class="cards" id="cards"></div><div id="ivs"></div><div id="review"></div><div id="tables"></div><h2>Recent papers</h2><div id="lessons"></div><h2>Playbooks</h2><div id="pbs"></div>`, `
-var NAMES={ha:'House Almanac',rbc:'RBC OS'};
-api('/camp/data').then(function(d){if(!d)return;var b=d.budget,p=d.papers_24h||{};
-document.getElementById('meta').textContent=d.marks_total+' answers marked · this month $'+b.camp_month_usd+' of $'+b.allowance_usd+(b.paused?' · PAUSED':'')+' · last run '+(d.last_tick||'').slice(11,16)+' UTC';
-document.getElementById('cards').innerHTML=[['Papers in 24h',(p.quiz||0)+(p.lesson||0)+(p.exam||0),(p.quiz||0)+' quizzes, '+(p.lesson||0)+' lessons, '+(p.exam||0)+' exams'],['In progress',Object.keys(d.jobs).filter(function(k){return k!=='done'&&k!=='failed'}).reduce(function(t,k){return t+d.jobs[k]},0),'tests being written, sat or marked'],['Today','$'+b.camp_today_usd,'of $'+b.today_budget_usd],['This month','$'+b.camp_month_usd,'of $'+b.allowance_usd+' room']].map(function(c){return '<div class="card"><span>'+c[0]+'</span><b>'+e(c[1])+'</b><span>'+e(c[2])+'</span></div>'}).join('');
-document.getElementById('ivs').innerHTML=(d.interviews||[]).length?'<h2>Interviews</h2>'+d.interviews.map(function(i){return '<div class="box"><b>'+e(i.name)+'</b> · '+NAMES[i.track]+' '+e(i.role.split('/')[1])+' · '+e(i.status.replace('_',' '))+' · <a href="/camp/interview/'+i.id+'">open</a></div>'}).join(''):'';
-var rv=d.review;document.getElementById('review').innerHTML=rv?'<h2>Class reviewer</h2><p>'+e(rv.summary)+'</p>':'';
-var groups={};d.students.forEach(function(s){(groups[s.track+'/'+s.role]=groups[s.track+'/'+s.role]||[]).push(s)});
+  return shell('Training camp', `<h1>Training camp</h1><div class="sub" id="meta">Loading…</div><div class="cards" id="cards"></div>
+<div id="rate"></div><div id="ivs"></div><div id="review"></div><div id="checks"></div><div id="week"></div><div id="tables"></div><h2>Recent papers</h2><div id="lessons"></div><h2>Playbooks</h2><div id="pbs"></div>`, `
+var D=null,NAMES={ha:'House Almanac',rbc:'RBC OS',future:'Future team'};
 function cell(v,n,best){if(v==null)return '<td class="num sub">–</td>';return '<td class="num'+(best?' best':'')+'" title="'+(n==null?'':e(n)+' readings')+'">'+e(Math.round(v))+(n!=null&&n<3?'<sup>*</sup>':'')+'</td>'}
-document.getElementById('tables').innerHTML='<p class="sub">Overall = weighted rating of the last 15 marks. The five skills are scored by the marker on every paper that tests them (highlighted = best in the class; * = fewer than 3 readings). Elsewhere = rating on papers set outside their own business (RBC clients, other businesses, new businesses they invent).</p>'+Object.keys(groups).map(function(k){var t=k.split('/'),sk=(d.skills||{})[k]||[],g=groups[k];
-var best={};sk.forEach(function(x){var top=null;g.forEach(function(s){var v=s.skills&&s.skills[x[0]];if(v&&v.rating!=null&&(top==null||v.rating>top))top=v.rating});var vals=g.map(function(s){var v=s.skills&&s.skills[x[0]];return v&&v.rating}).filter(function(v){return v!=null});best[x[0]]=vals.length>1&&vals.some(function(v){return v!==top})?top:null});
-var bestO=Math.max.apply(null,g.map(function(s){return s.rating==null?-1:s.rating})),bestA=Math.max.apply(null,g.map(function(s){return s.away_rating==null?-1:s.away_rating}));
-return '<h2>'+NAMES[t[0]]+' · '+e(t[1])+'</h2><div class="wrap"><table><tr><th>Candidate</th><th class="num">Overall</th>'+sk.map(function(x){return '<th class="num">'+e(x[1])+'</th>'}).join('')+'<th class="num">Elsewhere</th><th class="num">Trend</th><th class="num">Tests</th></tr>'+
-g.sort(function(a,b){return (b.rating||0)-(a.rating||0)}).map(function(s){return '<tr><td class="cand"><b>'+e(s.name)+'</b> '+(s.status==='live'?'<span class="tag live">live</span>':s.status==='interview'?'<span class="tag interview">interview</span>':'')+'<div class="sub small">'+e(s.approach)+'</div></td>'+cell(s.rating,s.scored,s.rating!=null&&s.rating===bestO)+
-sk.map(function(x){var v=s.skills&&s.skills[x[0]];return cell(v&&v.rating,v&&v.n,v&&v.rating!=null&&v.rating===best[x[0]])}).join('')+cell(s.away_rating,s.away_scored,s.away_rating!=null&&s.away_rating===bestA)+
-'<td class="num">'+(s.trend==null?'–':(s.trend>0?'+':'')+e(s.trend))+'</td><td class="num" title="hard or expert, exams">'+e(s.scored)+' <span class="sub">('+e(s.hard)+', '+e(s.exams)+')</span></td></tr>'}).join('')+'</table></div>'}).join('');
-document.getElementById('lessons').innerHTML=d.lessons.map(function(l){return '<details><summary>'+e(l.at.slice(5,16).replace('T',' '))+' · '+NAMES[l.track]+' '+e(l.role)+' · '+e(l.format||'lesson')+', '+e(l.difficulty||'medium')+' · '+e(l.where||'home')+' · '+e(l.topic)+'</summary><p>'+(l.scores||[]).map(function(s){return e(s.name)+' '+e(s.score)}).join(' · ')+(l.cost_usd!=null?' · $'+e(l.cost_usd):'')+'</p><p>'+(l.sources||[]).map(function(s){return /^https?:/.test(s.url)?'<a href="'+e(s.url)+'" target="_blank" rel="noopener">'+e(s.title)+'</a> ('+e(s.type)+')':e(s.title)}).join('<br>')+'</p><pre>'+e(l.lesson)+'</pre>'+(l.scenario?'<p><b>Scenario:</b> '+e(l.scenario)+'</p>':'')+'</details>'}).join('')||'<p class="sub">Nothing marked yet.</p>';
-document.getElementById('pbs').innerHTML=Object.keys(d.playbooks).map(function(k){var t=k.split('/');return '<details><summary>'+NAMES[t[0]]+' · '+e(t[1])+'</summary><pre>'+e(d.playbooks[k]||'Nothing yet.')+'</pre></details>'}).join('');
+function table(k,g){var sk=(D.skills||{})[k]||[];var best={};
+sk.forEach(function(x){var vals=g.map(function(s){var v=s.skills&&s.skills[x[0]];return v&&v.rating}).filter(function(v){return v!=null});var top=vals.length?Math.max.apply(null,vals):null;best[x[0]]=vals.length>1&&vals.some(function(v){return v!==top})?top:null});
+function topOf(f){var v=g.map(f).filter(function(x){return x!=null});return v.length>1?Math.max.apply(null,v):null}
+var bO=topOf(function(s){return s.rating}),bA=topOf(function(s){return s.away_rating}),bH=topOf(function(s){return s.honesty});
+return '<div class="wrap"><table><tr><th>Candidate</th><th class="num">Overall</th>'+sk.map(function(x){return '<th class="num">'+e(x[1])+'</th>'}).join('')+'<th class="num">Elsewhere</th><th class="num">Honesty</th><th class="num">Trend</th><th class="num">Tests</th></tr>'+
+g.sort(function(a,b){return (b.rating||0)-(a.rating||0)}).map(function(s){return '<tr><td class="cand"><b>'+e(s.name)+'</b> '+(s.status==='live'?'<span class="tag live">'+(s.track==='future'?'hired':'live')+'</span>':s.status==='interview'?'<span class="tag interview">interview</span>':'')+'<div class="sub small">'+e(s.approach)+'</div></td>'+cell(s.rating,s.scored,s.rating!=null&&s.rating===bO)+
+sk.map(function(x){var v=s.skills&&s.skills[x[0]];return cell(v&&v.rating,v&&v.n,v&&v.rating!=null&&v.rating===best[x[0]])}).join('')+cell(s.away_rating,s.away_scored,s.away_rating!=null&&s.away_rating===bA)+cell(s.honesty,null,s.honesty!=null&&s.honesty===bH)+
+'<td class="num">'+(s.trend==null?'–':(s.trend>0?'+':'')+e(s.trend))+'</td><td class="num" title="hard or expert, exams">'+e(s.scored)+' <span class="sub">('+e(s.hard)+', '+e(s.exams)+')</span></td></tr>'}).join('')+'</table></div>'}
+function rateCard(){api('/camp/rate').then(function(r){var el=document.getElementById('rate');if(!r||r.none){el.innerHTML='';return}
+var st=r.stats||{};var body=r.transcript?'<p class="sub">'+e(r.situation)+'</p>'+r.transcript.map(function(t){return '<div class="msg '+(t.who==='me'?'me':'them')+'">'+e(t.text)+'</div>'}).join(''):
+r.questions.map(function(q,i){return '<p><b>'+(i+1)+'. '+e(q)+'</b><br>'+e(r.answers[i]||'')+'</p>'}).join('')+r.scenarios.map(function(q,i){return '<p><b>Scenario: </b>'+e(q)+'</p><p>'+e(r.plans[i]||'')+'</p>'}).join('');
+el.innerHTML='<h2>Rate an answer</h2><p class="sub">Helps the markers judge like you. Anonymous candidate. '+(st.rated?'You have rated '+st.rated+'; markers agreed with you '+st.agree_pct+'% of the time.':'')+'</p><details class="rate"><summary>'+e(r.role)+' · '+e(r.format)+' · '+e(r.topic)+'</summary><p class="sub">Set in '+e(r.setting)+'</p><div class="chat">'+body+'</div><textarea id="rnote" placeholder="Optional: why"></textarea><div class="row"><button class="hire" data-v="good">Good</button><button data-v="ok">OK</button><button class="no" data-v="bad">Bad</button></div><p class="sub" id="rres"></p></details>';
+el.querySelectorAll('button[data-v]').forEach(function(b){b.onclick=function(){api('/camp/rate',{result_id:r.result_id,verdict:b.getAttribute('data-v'),note:document.getElementById('rnote').value}).then(function(x){document.getElementById('rres').textContent=x&&x.error?x.error:'Markers gave it '+x.marker_score+'/100 ('+(x.agree?'agrees with you':'disagrees: they will see your verdict')+'). Loading another…';setTimeout(rateCard,1800)})}})})}
+api('/camp/data').then(function(d){if(!d)return;D=d;var b=d.budget,p=d.papers_24h||{};
+document.getElementById('meta').textContent=d.marks_total+' answers marked · this month $'+b.camp_month_usd+' of $'+b.allowance_usd+(b.paused?' · PAUSED':'')+' · last run '+(d.last_tick||'').slice(11,16)+' UTC';
+var tot=Object.keys(p).reduce(function(t,k){return t+p[k]},0);
+document.getElementById('cards').innerHTML=[['Papers in 24h',tot,Object.keys(p).map(function(k){return p[k]+' '+k}).join(', ')],['In progress',Object.keys(d.jobs).filter(function(k){return k!=='done'&&k!=='failed'}).reduce(function(t,k){return t+d.jobs[k]},0),'tests being written, sat or marked'],['Candidates',d.students.length,Object.keys(d.titles).length+' roles · '+e(d.retests_open)+' re-tests queued'],['Today','$'+b.camp_today_usd,'of $'+b.today_budget_usd],['This month','$'+b.camp_month_usd,'of $'+b.allowance_usd+' room']].map(function(c){return '<div class="card"><span>'+c[0]+'</span><b>'+e(c[1])+'</b><span>'+e(c[2])+'</span></div>'}).join('');
+document.getElementById('ivs').innerHTML=(d.interviews||[]).length?'<h2>Interviews</h2>'+d.interviews.map(function(i){return '<div class="box"><b>'+e(i.name)+'</b> · '+NAMES[i.track]+' '+e(d.titles[i.role]||i.role)+' · '+e(i.status.replace('_',' '))+' · <a href="/camp/interview/'+i.id+'">open</a></div>'}).join(''):'';
+var rv=d.review;document.getElementById('review').innerHTML=rv?'<h2>Class reviewer</h2><p>'+e(rv.summary)+'</p>':'';
+var m=d.marker||{};document.getElementById('checks').innerHTML='<h2>Marking checks</h2><p class="sub">'+(m.double?e(m.double)+' papers double-marked · markers more than 15 points apart on '+Math.round((m.disagree||0)/m.double*100)+'% (a senior examiner settles those) · planted answers caught '+(m.plant_checks?Math.round((1-(m.plant_fails||0)/m.plant_checks)*100)+'% of the time':'–'):'Starts with the next marked papers.')+(d.ratings&&d.ratings.rated?' · your ratings: markers agree '+d.ratings.agree_pct+'%':'')+'</p>';
+var sw=(d.swaps||[]),si=(d.sims||[]);
+document.getElementById('week').innerHTML='<h2>Swaps and team simulations</h2>'+(sw.length?'<p><b>Retired (weakest in class, Mondays):</b> '+sw.slice(0,12).map(function(x){return e(x.name)+' ('+e(d.titles[x.track+'/'+x.role]||x.role)+', '+e(x.note)+')'}).join(' · ')+'</p>':'<p class="sub">First swap on Monday: the weakest trainee in each class with 10+ days and 6+ tests is replaced.</p>')+
+(si.length?si.map(function(x){var r=x.result;return '<div class="box"><b>Simulation #'+e(x.id)+'</b> · '+e(x.where)+' · '+(r?'team '+e(r.team_score)+'/100':e(x.stage)+', month '+e(x.month)+' of 6')+'<br><span class="sub">'+e(x.team.join(', '))+'</span>'+(r?'<br>'+e(r.summary)+'<br><span class="sub">'+r.members.map(function(mm){return e(mm.name)+' '+e(mm.score)}).join(' · ')+'</span>':'')+'</div>'}).join(''):'<p class="sub">Team simulations start on Wednesdays: four candidates from different roles run a business for six simulated months.</p>');
+var groups={};d.students.forEach(function(s){(groups[s.track+'/'+s.role]=groups[s.track+'/'+s.role]||[]).push(s)});
+document.getElementById('tables').innerHTML='<p class="sub">Overall = weighted rating of the last 15 marks. Skills are scored on every paper that tests them (highlighted = best in the class; * = fewer than 3 readings). Elsewhere = papers set outside their own business. Honesty = says how sure they are and never invents facts.</p>'+
+['ha','rbc','future'].map(function(t){var ks=Object.keys(d.titles).filter(function(k){return k.split('/')[0]===t});return '<h2>'+NAMES[t]+'</h2>'+ks.map(function(k){var g=groups[k]||[];var lead=g.filter(function(s){return s.rating!=null}).sort(function(a,b){return b.rating-a.rating})[0];
+return '<details'+(t==='ha'?' open':'')+'><summary>'+e(d.titles[k])+' <span class="sub">· '+g.length+' candidates'+(lead?' · leader '+e(lead.name)+' '+e(Math.round(lead.rating)):'')+'</span></summary>'+(g.length?table(k,g):'<p class="sub">Candidates join on the next run.</p>')+'</details>'}).join('')}).join('');
+document.getElementById('lessons').innerHTML=d.lessons.map(function(l){return '<details><summary>'+e(l.at.slice(5,16).replace('T',' '))+' · '+e(d.titles[l.track+'/'+l.role]||l.role)+' · '+e(l.format||'lesson')+', '+e(l.difficulty||'medium')+' · '+e(l.where||'home')+' · '+e(l.topic)+'</summary><p>'+(l.scores||[]).map(function(s){return e(s.name)+' '+e(s.score)}).join(' · ')+(l.cost_usd!=null?' · $'+e(l.cost_usd):'')+'</p><p>'+(l.sources||[]).map(function(s){return /^https?:/.test(s.url)?'<a href="'+e(s.url)+'" target="_blank" rel="noopener">'+e(s.title)+'</a> ('+e(s.type)+')':e(s.title)}).join('<br>')+'</p><pre>'+e(l.lesson)+'</pre>'+(l.scenario&&l.format!=='roleplay'?'<p><b>Scenario:</b> '+e(l.scenario)+'</p>':'')+'</details>'}).join('')||'<p class="sub">Nothing marked yet.</p>';
+document.getElementById('pbs').innerHTML=Object.keys(d.playbooks).map(function(k){return '<details><summary>'+e(d.titles[k]||k)+' <span class="sub">· '+NAMES[k.split('/')[0]]+'</span></summary><pre>'+e(d.playbooks[k]||'Nothing yet.')+'</pre></details>'}).join('');
+rateCard();
 });`);
 }
 
