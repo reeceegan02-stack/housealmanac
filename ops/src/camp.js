@@ -1359,9 +1359,9 @@ export async function nextToRate(env) {
   const L = parseLesson(r);
   const st = await ratingStats(env);
   return { result_id: r.id, role: ROLES[r.track][r.role].title, business: TRACKS[r.track], format: FORMATS[r.format]?.label || r.format, setting: settingText(r.setting, r.track), topic: r.topic,
-    situation: r.format === 'roleplay' ? cut(r.lesson, 600) : null, transcript: a.transcript ? a.transcript.map(t => ({ who: t.who, text: cut(t.text, 400) })) : null,
-    // Kept short so the card reads in a minute (the full answer is in the papers).
-    questions: r.format === 'roleplay' ? [] : (L.test || []).slice(0, 3).map(q => cut(q.q, 300)), answers: (a.answers || []).slice(0, 3).map(x => cut(x, 500)), scenarios: (L.scenarios || []).slice(0, 1).map(s => cut(s.situation, 400)), plans: (a.scenarios || []).slice(0, 1).map(x => cut(x, 700)), stats: st };
+    situation: r.format === 'roleplay' ? r.lesson : null, transcript: a.transcript || null,
+    // Full questions and answers: Reece is judging the whole answer (15 Dec: a 500-character cut made them look unfinished).
+    questions: r.format === 'roleplay' ? [] : (L.test || []).map(q => q.q), answers: a.answers || [], scenarios: (L.scenarios || []).map(s => s.situation), plans: a.scenarios || [], stats: st };
 }
 async function ratingStats(env) {
   const rows = (await env.DB.prepare(`SELECT verdict, marker_score FROM camp_ratings`).all().catch(() => ({ results: [] }))).results;
