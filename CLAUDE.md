@@ -298,6 +298,16 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   10+ days and 6+ marks is retired (status retired, KV camp_swaps). Team simulations (cron Wednesday 06:00+ UTC, startSims, D1 camp_sims):
   3 teams of 4 (MD + FD/FP&A + sales/BD + marketing/content/Amazon) run a business for 6 simulated months against a game master; results
   count as format 'sim' weight 2 (mean of member and team score). Idea 1 (shadowing the live roles) was declined by Reece.
+  **One team (Reece, 15 Dec 14:46: "I don't think we should have separate ones for RBC and House as we are training all these up to be
+  useful anywhere ... merge the House Almanac and RBC into them ... on Monday we shorten them all down to the 5 people each role is
+  allowed")**: TRACKS = { team } with 20 roles (AREAS: Leadership md; Finance fd, fpa, monthend (Financial controller), compliance, deals;
+  Sales and marketing sales (absorbs HA sales, RBC growth, bd), account, marketing (absorbs amazon), content, crm, brand, website;
+  Operations ops (absorbs supply), pa, legal, hr; Build and data rnd, ai, data). ROLE_MAP maps old track/role to the new role;
+  migrateToTeam (tick seed step, once, KV camp_merged) moved students, jobs, lessons, retests and ratings and merged the playbook,
+  examples, taste and camp_live KV keys into camp_*_team_<role>. Student ids keep their old prefixes (ha-md-1, rbc-pa-2). HA_ROLES (md, fd,
+  sales, marketing, website, ops) still feed House Almanac's live team: campBrief reads camp_live_team_<role> and camp_playbook_team_<role>;
+  incumbents (-0, status live) stay outside the five. /camp/playbook still accepts the old track=rbc&role=pa. weeklySwap: a class with more
+  than 5 active trainees is cut to its best 5 (interviewees keep their seat); otherwise the weakest eligible one is swapped.
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)

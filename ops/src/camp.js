@@ -33,47 +33,49 @@ import { claude, MODELS, webSearchTool, parseJson, batchCreate, batchGet, batchR
 import { kvGet, kvSet, logEvent, BRAND, now, ensureSchema } from './util.js';
 import { sendMail } from './mail.js';
 
-export const TRACKS = { ha: 'House Almanac', rbc: 'RBC OS', future: 'Future team' };
+export const TRACKS = { team: "Reece's team" };
 
 const HA_CONTEXT = `House Almanac is a two-month-old UK online business selling personalised house-history map prints (£19 digital, £39 unframed A3, £89 framed A3, A2 sizes; a £75 completion gift for estate agents), sold through its own website, Etsy and cold email to estate agents. It is run by AI agents (MD, FD and heads of sales, marketing, website and operations) on a £2,000 budget from one investor; printing is outsourced (print on demand). England and Wales addresses only.`;
 const RBC_CONTEXT = `RBC (Refined Business Consulting) is a one-person UK fractional finance director practice serving a handful of SME clients (e-commerce, healthcare distribution, contracting and services) using QuickBooks, FreeAgent, Square and similar tools. RBC OS is its AI operating system: a PA reads and routes email and drafts replies in the founder's tone; doers prepare month-end work and management packs; compliance tracks VAT, payroll, HMRC and Companies House deadlines; growth finds new fractional clients. Payments and HMRC submissions always wait for the founder's approval.`;
 
 const FUTURE_CONTEXT = `The Future team is the bench of specialists Reece (the investor and owner) is building for where his businesses are going, not only where they are now: House Almanac (online personalised prints), RBC (a fractional finance director practice with SME clients), businesses he may buy (owner-managed UK SMEs, often product businesses on Amazon and their own websites) and new ventures he starts. Most work is done by AI agents with Reece approving money, legal commitments and anything public in his name.`;
-const CONTEXT = { ha: HA_CONTEXT, rbc: RBC_CONTEXT, future: FUTURE_CONTEXT };
+// One team (Reece, 15 Dec 14:46: "we are training all these up to be useful anywhere so if they perform well they should be able to just take over").
+const TEAM_CONTEXT = `${FUTURE_CONTEXT}\nHis businesses today: ${HA_CONTEXT}\n${RBC_CONTEXT}`;
+const CONTEXT = { team: TEAM_CONTEXT };
+// Roles that have a live agent at House Almanac today (company.js reads their playbook and any hired candidate every day).
+export const HA_ROLES = new Set(['md', 'fd', 'sales', 'marketing', 'website', 'ops']);
+// Old tracks and roles (14-15 Dec) → the one team (15 Dec).
+export const ROLE_MAP = { 'ha/md': 'md', 'ha/fd': 'fd', 'ha/sales': 'sales', 'ha/marketing': 'marketing', 'ha/website': 'website', 'ha/ops': 'ops',
+  'rbc/pa': 'pa', 'rbc/monthend': 'monthend', 'rbc/compliance': 'compliance', 'rbc/growth': 'sales',
+  'future/bd': 'sales', 'future/amazon': 'marketing', 'future/supply': 'ops',
+  ...Object.fromEntries(['deals', 'fpa', 'legal', 'rnd', 'content', 'crm', 'brand', 'account', 'ai', 'data', 'hr'].map(r => [`future/${r}`, r])) };
+export const AREAS = { Leadership: ['md'], Finance: ['fd', 'fpa', 'monthend', 'compliance', 'deals'], 'Sales and marketing': ['sales', 'account', 'marketing', 'content', 'crm', 'brand', 'website'], Operations: ['ops', 'pa', 'legal', 'hr'], 'Build and data': ['rnd', 'ai', 'data'] };
 
 const WORLD = ['the UK economy now: interest rates, inflation, consumer spending and small-business conditions', 'AI and automation in small businesses: what works, what fails, and how to manage AI agents',
   'how great operators make decisions: lessons from founder interviews and business podcasts', 'UK small-business trends: why young companies survive or fail'];
 
 export const ROLES = {
-  ha: {
-    md: { title: 'Managing Director', topics: ['setting strategy and focus for an early-stage e-commerce brand', 'setting targets and holding a small team accountable', 'finding product-market fit and reading early signals', 'pricing and offer design for personalised gifts', 'channel strategy: marketplaces vs own website vs B2B partners', 'running experiments with stop rules', 'managing runway and when to raise money', 'B2B partnerships with UK estate agents', 'seasonality in the UK gifting market', 'reporting to an investor'] },
-    fd: { title: 'Finance Director', topics: ['cash-flow forecasting for small online businesses', 'unit economics: contribution margin, CAC and payback', 'zero-based and rolling budgets', 'marketing spend ROI and attribution', 'pricing and margin management', 'scenario planning and decision gates', 'UK sole-trader record keeping and tax basics', 'KPIs and investor reporting', 'controlling variable AI and software costs'] },
-    sales: { title: 'Head of Sales (estate agents)', topics: ['cold email to UK B2B buyers that gets replies', 'PECR and UK GDPR for B2B email', 'follow-up cadences', 'objection handling', 'estate agency economics and completion gifts', 'referral programmes', 'pilots, free samples and offer design', 'measuring and improving a B2B sales funnel'] },
-    marketing: { title: 'Head of Marketing (Etsy and Google Ads)', topics: ['Etsy search ranking: titles, tags, photos and conversion', 'Etsy Ads', 'Google Search Ads on a small budget', 'gift-buyer psychology and seasonal moments', 'product photography and mockups', 'reviews and social proof', 'PR and content hooks for local history', 'email marketing for gift brands'] },
-    website: { title: 'Head of Website', topics: ['conversion rate optimisation for small e-commerce sites', 'landing pages for paid traffic', 'checkout friction and trust signals', 'SEO for small e-commerce sites', 'page speed and Core Web Vitals', 'privacy-friendly analytics', 'testing with low traffic'] },
-    ops: { title: 'Head of Operations', topics: ['print-on-demand operations and supplier management', 'order exception handling', 'customer service in e-commerce', 'refunds and UK consumer law for personalised goods', 'monitoring and incident response for automated systems', 'packaging and delivery quality', 'reliability of AI agents and automations'] },
-  },
-  rbc: {
-    pa: { title: 'PA and email writer', topics: ['email triage frameworks (inbox zero, the 4 Ds)', 'writing replies in a client\'s tone', 'extracting actions and deadlines from email threads', 'meeting preparation and follow-ups', 'client relationship management for consultants', 'prioritising under load', 'confidentiality and data protection in a finance practice'] },
-    monthend: { title: 'Month-end and management packs', topics: ['a month-end close checklist for SMEs', 'bank and balance sheet reconciliations', 'management accounts and board packs', 'KPI dashboards for SMEs', 'cost of sales and stock', 'accruals and prepayments', 'commentary that drives decisions', 'automating month end in QuickBooks, Xero and FreeAgent'] },
-    compliance: { title: 'Compliance (VAT, payroll, HMRC, Companies House)', topics: ['UK VAT returns and Making Tax Digital', 'VAT schemes and edge cases', 'PAYE payroll, RTI and pension auto-enrolment', 'statutory payments (SSP, SMP, holiday pay)', 'Companies House filings and confirmation statements', 'corporation tax deadlines', 'penalties and how to avoid them', 'handling HMRC enquiries'] },
-    growth: { title: 'New clients and LinkedIn', topics: ['positioning a fractional FD practice', 'LinkedIn content that wins clients', 'outbound to founders', 'discovery calls', 'proposals and pricing for fractional work', 'referral and partner channels', 'case studies and social proof', 'keeping and growing client accounts'] },
-  },
-  future: {
+  team: {
+    md: { title: 'Managing Director', topics: ['setting strategy and focus for a small business', 'setting targets and holding a team accountable', 'finding product-market fit and reading early signals', 'pricing and offer design', 'channel strategy: marketplaces vs own website vs B2B partners', 'running experiments with stop rules', 'managing runway and when to raise money', 'turning round a struggling business', 'reporting to an investor or board'] },
+    fd: { title: 'Finance Director', topics: ['cash-flow forecasting for small businesses', 'unit economics: contribution margin, CAC and payback', 'budgets and spend control', 'marketing spend ROI and attribution', 'pricing and margin management', 'scenario planning and decision gates', 'UK tax and statutory basics for small companies', 'KPIs and investor reporting', 'controlling variable AI and software costs'] },
     deals: { title: 'M&A and fundraising', topics: ['finding owner-managed UK businesses to buy', 'valuing small businesses: SDE and EBITDA multiples', 'financial and commercial due diligence', 'deal structures: earn-outs, vendor finance, asset vs share purchase', 'raising money from angels, lenders and grants', 'negotiating with founders who are selling', 'the first 100 days after buying a business'] },
     fpa: { title: 'FP&A and forecasting', topics: ['driver-based forecasting', 'three-statement models for SMEs', 'budgets and rolling forecasts', 'variance analysis that leads to action', 'scenario and sensitivity planning', 'pricing and margin analysis', 'board and investor reporting'] },
-    legal: { title: 'Legal and contracts (UK)', topics: ['commercial contracts and terms of business', 'consumer law for online sellers', 'employment law basics for small employers', 'trademarks, copyright and IP', 'UK GDPR and data protection', 'shareholder agreements and company law', 'disputes, late payment and debt recovery'] },
-    rnd: { title: 'R&D and new products', topics: ['finding product ideas customers will pay for', 'validating demand cheaply before building', 'MVPs and prototypes', 'pricing tests', 'roadmaps and prioritisation', 'R&D tax relief in the UK', 'killing projects that are not working'] },
+    monthend: { title: 'Financial controller (month end and packs)', topics: ['a month-end close checklist for SMEs', 'bank and balance sheet reconciliations', 'management accounts and board packs', 'KPI dashboards for SMEs', 'cost of sales and stock', 'accruals and prepayments', 'commentary that drives decisions', 'automating month end in QuickBooks, Xero and FreeAgent'] },
+    compliance: { title: 'Tax and compliance (VAT, payroll, HMRC)', topics: ['UK VAT returns and Making Tax Digital', 'VAT schemes and edge cases', 'PAYE payroll, RTI and pension auto-enrolment', 'statutory payments (SSP, SMP, holiday pay)', 'Companies House filings and confirmation statements', 'corporation tax deadlines', 'penalties and how to avoid them', 'handling HMRC enquiries'] },
+    sales: { title: 'Sales and partnerships', topics: ['cold email to UK B2B buyers that gets replies', 'PECR and UK GDPR for B2B email', 'LinkedIn and content that wins clients', 'follow-up cadences', 'discovery calls and proposals', 'objection handling and negotiation', 'partner, referral and affiliate channels', 'selling to wholesale and retail buyers', 'pilots, free samples and offer design', 'measuring and improving a B2B pipeline'] },
+    account: { title: 'Account management and customer success', topics: ['onboarding new customers and clients', 'renewals, upsell and cross-sell', 'customer health scores and NPS', 'handling complaints and escalations', 'quarterly reviews with clients', 'reducing churn'] },
+    marketing: { title: 'Performance marketing and marketplaces', topics: ['Google Search Ads on a small budget', 'paid social', 'Amazon listings, PPC and FBA economics', 'Etsy search ranking and Etsy Ads', 'conversion rate and product pages', 'gift-buyer psychology and seasonal moments', 'product photography and mockups', 'reviews and social proof', 'measuring return on ad spend'] },
     content: { title: 'Social media and content', topics: ['organic TikTok, Instagram, YouTube and LinkedIn', 'short-form video that sells', 'creators and influencer partnerships', 'AI-generated content and virtual personas', 'community building', 'content calendars and batching', 'measuring content performance'] },
     crm: { title: 'Email, CRM and retention', topics: ['lifecycle email flows', 'segmentation and personalisation', 'Klaviyo and HubSpot in practice', 'repeat purchase and subscriptions', 'reviews and referral programmes', 'email deliverability', 'customer lifetime value'] },
     brand: { title: 'Brand and PR', topics: ['positioning and brand strategy', 'naming and visual identity briefs', 'PR pitching and press hooks', 'founder and company storytelling', 'reputation and crisis handling', 'brand partnerships and collaborations'] },
-    amazon: { title: 'Amazon and marketplaces', topics: ['Amazon listings and search ranking', 'Amazon PPC', 'FBA fees, stock and logistics', 'reviews, Vine and account health', 'Brand Registry and brand protection', 'Etsy, eBay and TikTok Shop', 'marketplace unit economics'] },
-    bd: { title: 'Partnerships and business development', topics: ['finding partner and referral channels', 'affiliate programmes', 'selling to wholesale and retail buyers', 'trade shows and events', 'negotiating partnership terms', 'managing a B2B pipeline'] },
-    account: { title: 'Account management and customer success', topics: ['onboarding new customers and clients', 'renewals, upsell and cross-sell', 'customer health scores and NPS', 'handling complaints and escalations', 'quarterly reviews with clients', 'reducing churn'] },
+    website: { title: 'Website and conversion', topics: ['conversion rate optimisation for small e-commerce sites', 'landing pages for paid traffic', 'checkout friction and trust signals', 'SEO for small e-commerce sites', 'page speed and Core Web Vitals', 'privacy-friendly analytics', 'testing with low traffic'] },
+    ops: { title: 'Operations and supply chain', topics: ['print-on-demand and outsourced fulfilment', 'finding manufacturers and suppliers in the UK and abroad', 'samples, quality control and supplier management', 'stock planning, freight, import duty and landed cost', 'order exception handling', 'customer service and UK consumer law', 'monitoring and incident response for automated systems', 'reliability of AI agents and automations'] },
+    pa: { title: 'PA and email writer', topics: ['email triage frameworks (inbox zero, the 4 Ds)', 'writing replies in a client\'s tone', 'extracting actions and deadlines from email threads', 'meeting preparation and follow-ups', 'client relationship management for consultants', 'prioritising under load', 'confidentiality and data protection in a finance practice'] },
+    legal: { title: 'Legal and contracts (UK)', topics: ['commercial contracts and terms of business', 'consumer law for online sellers', 'employment law basics for small employers', 'trademarks, copyright and IP', 'UK GDPR and data protection', 'shareholder agreements and company law', 'disputes, late payment and debt recovery'] },
+    hr: { title: 'People and HR', topics: ['hiring well in a small business', 'employment contracts and policies', 'onboarding', 'performance management', 'pay, benefits and pensions', 'contractors and IR35', 'culture in small and remote teams'] },
+    rnd: { title: 'R&D and new products', topics: ['finding product ideas customers will pay for', 'validating demand cheaply before building', 'MVPs and prototypes', 'pricing tests', 'roadmaps and prioritisation', 'R&D tax relief in the UK', 'killing projects that are not working'] },
     ai: { title: 'AI implementation', topics: ['mapping workflows worth automating', 'choosing AI tools and models', 'designing prompts and agents', 'guardrails and human approval', 'controlling AI costs', 'measuring the return on automation', 'change management when AI joins a team'] },
     data: { title: 'Dashboards and data', topics: ['KPI design for SMEs', 'data models and a single source of truth', 'Power BI, Looker Studio and BigQuery', 'connecting QuickBooks, Xero, Shopify and Amazon data', 'data quality and reconciliation', 'dashboard visual design', 'automated refresh and alerting'] },
-    hr: { title: 'People and HR', topics: ['hiring well in a small business', 'employment contracts and policies', 'onboarding', 'performance management', 'pay, benefits and pensions', 'contractors and IR35', 'culture in small and remote teams'] },
-    supply: { title: 'Supply chain and sourcing', topics: ['finding manufacturers in the UK and abroad', 'samples and quality control', 'MOQs, lead times and negotiation', 'freight, import duty and customs', 'stock planning', 'landed cost and margin'] },
   },
 };
 
@@ -81,10 +83,10 @@ export const ROLES = {
 const SKILLS = {
   md: [['strategy', 'Strategy and focus'], ['commercial', 'Commercial judgement'], ['leadership', 'Leadership and accountability'], ['execution', 'Execution and experiments'], ['investor', 'Investor communication']],
   fd: [['cash', 'Cash and forecasting'], ['unit', 'Unit economics and pricing'], ['budget', 'Budget control'], ['decisions', 'Decision support'], ['reporting', 'Reporting and KPIs']],
-  sales: [['prospecting', 'Prospecting'], ['messaging', 'Messaging and copy'], ['offer', 'Offer design'], ['objections', 'Objections and closing'], ['funnel', 'Funnel management']],
-  marketing: [['channels', 'Channel strategy'], ['paid', 'Paid ads'], ['search', 'Marketplace and search'], ['creative', 'Creative and messaging'], ['measure', 'Measurement and ROI']],
+  sales: [['prospecting', 'Prospecting'], ['messaging', 'Messaging and outreach'], ['offer', 'Offers and proposals'], ['objections', 'Negotiation and closing'], ['funnel', 'Pipeline and partnerships']],
+  marketing: [['channels', 'Channel strategy'], ['paid', 'Paid ads'], ['search', 'Marketplaces (Amazon, Etsy)'], ['creative', 'Creative and messaging'], ['measure', 'Measurement and ROI']],
   website: [['conversion', 'Conversion'], ['ux', 'Pages and UX'], ['seo', 'Search (SEO)'], ['speed', 'Speed and reliability'], ['testing', 'Testing and analytics']],
-  ops: [['fulfilment', 'Fulfilment and suppliers'], ['service', 'Customer service'], ['exceptions', 'Exceptions and incidents'], ['monitoring', 'Monitoring and automation'], ['cost', 'Cost and efficiency']],
+  ops: [['fulfilment', 'Fulfilment and sourcing'], ['service', 'Customer service'], ['exceptions', 'Exceptions and incidents'], ['monitoring', 'Monitoring and automation'], ['cost', 'Cost and efficiency']],
   pa: [['triage', 'Triage and priorities'], ['writing', 'Writing and tone'], ['actions', 'Actions and follow-up'], ['clients', 'Client relationships'], ['judgement', 'Confidentiality and judgement']],
   monthend: [['close', 'Close process'], ['accuracy', 'Reconciliations and accuracy'], ['packs', 'Management packs'], ['insight', 'KPIs and insight'], ['automation', 'Automation']],
   compliance: [['vat', 'VAT'], ['payroll', 'Payroll'], ['deadlines', 'Deadlines and filings'], ['technical', 'Technical edge cases'], ['risk', 'Risk and client comms']],
@@ -122,13 +124,13 @@ export function settingText(key, track) {
   if (k === 'other') return `a different UK business: ${OTHERS[num(i) % OTHERS.length]}. The candidate is put in to do this role there`;
   if (k === 'new') return `a brand-new business the candidate must come up with themselves for Reece (the investor): £10,000-£50,000 to start, run by AI agents with him as investor, aiming for £1m a year in revenue. They propose the business and run this role in it`;
   if (k === 'case') return 'a real company at a real turning point (the paper names it and gives only what was known at the time)';
-  if (track === 'future') return "one of Reece's own businesses (House Almanac, an online personalised-print business, or RBC, his fractional FD practice)";
+  if (track === 'team' || track === 'future') return "one of Reece's own businesses (House Almanac, an online personalised-print business, or RBC, his fractional FD practice with SME clients)";
   return `their own business, ${TRACKS[track]}`;
 }
 const settingLabel = (key) => ({ home: 'home', client: 'RBC client', other: 'other business', new: 'new business', case: 'real case', sim: 'team sim' }[String(key || 'home').split(':')[0]] || 'home');
 
 // The starting class. Names are fictional; approaches differ so the camp can show which way of doing the job works best.
-const C = (track, role, n, name, approach) => ({ id: `${track}-${role}-${n}`, track, role, name, approach });
+const C = (track, role, n, name, approach) => ({ id: `${track}-${role}-${n}`, track: 'team', role: ROLE_MAP[`${track}/${role}`], name, approach });
 export const ROSTER = [
   C('ha', 'md', 0, 'Incumbent MD', 'The MD running House Almanac today: decisive, numbers-first, sets targets and holds each head to them.'),
   C('ha', 'md', 1, 'Cass', 'Cash-first operator: protect runway, cut anything that does not sell within a fixed test window, small bets with clear stop rules, profit per order before volume.'),
@@ -286,7 +288,7 @@ async function teachRequest(env, job, data, cache = {}) {
   const playbook = c.playbook, past = c.past;
   const home = !job.setting || job.setting === 'home';
   let context = ctxFor(job.track);
-  if (job.track === 'ha' && job.kind === 'apply' && home) {
+  if (HA_ROLES.has(job.role) && job.kind === 'apply' && home) {
     if (cache.card === undefined) { try { const { scorecard } = await import('./company.js'); cache.card = JSON.stringify(await scorecard(env)).slice(0, 4000); } catch { cache.card = ''; } }
     if (cache.card) context += `\nWhere the business is now (live numbers): ${cache.card}`;
   }
@@ -485,7 +487,7 @@ async function planJobs(env, b, roster = {}) {
 const inline = { do: async (name, opts, fn) => (fn || opts)() };
 export async function runCampTick(env, step = inline) {
   const log = [];
-  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); return true; });
+  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); return true; });
   // Empty seats (new roles, weekly swaps) are filled a few classes at a time.
   const seats = await step.do('fill seats', { retries: { limit: 1, delay: '1 minute' } }, async () => fillSeats(env, 6));
   if (seats.length) log.push(`new candidates: ${seats.join(', ')}`);
@@ -975,7 +977,7 @@ const PACK_TOOL = tool('submit_pack', 'Hand in your interview pack.', {
 async function candidateContext(env, s) {
   const R = ROLES[s.track][s.role];
   let live = '';
-  if (s.track === 'ha') {
+  if (HA_ROLES.has(s.role)) {
     try {
       const { scorecard } = await import('./company.js');
       live = `\nWhere the business is now (live numbers): ${JSON.stringify(await scorecard(env)).slice(0, 5000)}\nThe current ${R.title}'s last report: ${cut(await kvGet(env, `report_${s.role}`), 2000)}`;
@@ -995,8 +997,8 @@ async function openInterview(env, s, reason, why) {
   // One hard scenario from their own business and one from elsewhere (a client, another business or a new one).
   const pick = async (away) => (await env.DB.prepare(`SELECT scenario, setting FROM camp_lessons WHERE track = ? AND role = ? AND difficulty IN ('hard', 'expert') AND scenario IS NOT NULL AND coalesce(setting, 'home') ${away ? '!=' : '='} 'home' ORDER BY random() LIMIT 1`).bind(s.track, s.role).first().catch(() => null));
   const hardest = [await pick(false), await pick(true)].filter(Boolean).map(r => `(Set in ${settingText(r.setting, s.track)}.) ${r.scenario}`);
-  const live = s.track === 'future' ? `The real one: Reece owns House Almanac (online personalised prints, no paying customer yet), a fractional FD practice with five SME clients, and is looking at buying owner-managed businesses and starting new ones, all run largely by AI agents. You join his team tomorrow as ${ROLES[s.track][s.role].title}. Where do you add the most value in your first 30 days, in which business, and how will he know it worked?`
-    : s.track === 'ha' ? `The real one: House Almanac has no paying customer yet after five weeks and has spent about a quarter of its £2,000. You take the job tomorrow. What do you do in your first week, and what would make you change course?` : `The real one: the founder has five clients and a full inbox; month end, VAT and payroll deadlines land in the same week as two new-client calls. What do you do first, and what do you hand back to him?`;
+  const live = !HA_ROLES.has(s.role) ? `The real one: Reece owns House Almanac (online personalised prints, no paying customer yet), a fractional FD practice with five SME clients, and is looking at buying owner-managed businesses and starting new ones, all run largely by AI agents. You join his team tomorrow as ${ROLES[s.track][s.role].title}. Where do you add the most value in your first 30 days, in which business, and how will he know it worked?`
+    : HA_ROLES.has(s.role) ? `The real one: House Almanac has no paying customer yet after five weeks and has spent about a quarter of its £2,000. You take the job tomorrow. What do you do in your first week, and what would make you change course?` : `The real one: the founder has five clients and a full inbox; month end, VAT and payroll deadlines land in the same week as two new-client calls. What do you do first, and what do you hand back to him?`;
   const pack = await callTool(env, { model: MODELS.research, maxTokens: 10000, tools: [PACK_TOOL], cache: true, system: ctx,
     messages: [{ role: 'user', content: `Prepare your interview pack for the ${ROLES[s.track][s.role].title} job: your 90-day plan, the first changes you'd make and why, what you expect to have achieved at 30 and 90 days (with numbers), one new business you would start for Reece and how you'd run your part of it, your risks, what you need, and your answers to these scenarios:\n${[...hardest, live].map((x, i) => `${i + 1}. ${x}`).join('\n')}\nHand it in with submit_pack.` }] }, 'submit_pack');
   if (!pack?.headline) return null;
@@ -1007,7 +1009,7 @@ async function openInterview(env, s, reason, why) {
   const { dashKey } = await import('./dashboard.js');
   const link = `${env.PUBLIC_BASE}/camp/interview/${id}#k=${await dashKey(env)}`;
   const title = ROLES[s.track][s.role].title;
-  await sendMail(env, { to: BRAND.from, bcc: false, fromName: 'Training camp', subject: `Training camp: interview ${s.name} for ${TRACKS[s.track]} ${title}`,
+  await sendMail(env, { to: BRAND.from, bcc: false, fromName: 'Training camp', subject: `Training camp: interview ${s.name} for ${title}`,
     text: `${reason === 'md_review' ? 'MD review: the reviewer recommends replacing the MD. ' : ''}${s.name} has earned an interview for ${title} (${TRACKS[s.track]}): rating ${s.rating}/100 over ${s.scored} tests (${s.hard} hard or expert, ${s.exams} exams); ${s.away_rating ?? '–'} in other businesses.${why ? ` ${why}` : ''}
 Skills: ${ROLES[s.track][s.role].skills.map(([k, label]) => `${label} ${s.skills?.[k]?.rating ?? '–'}`).join(' · ')}
 
@@ -1072,17 +1074,17 @@ export async function promote(env, studentId) {
   await env.DB.prepare(`UPDATE camp_students SET status = 'live', updated_at = ? WHERE id = ?`).bind(now(), s.id).run();
   await kvSet(env, `camp_live_${s.track}_${s.role}`, JSON.stringify({ id: s.id, name: s.name, approach: s.approach, since: now() }));
   await logEvent(env, null, 'camp_promoted', { id: s.id, track: s.track, role: s.role });
-  return s.track === 'future' ? `${s.name} is now on the team as ${ROLES[s.track][s.role].title}, ready for any of the businesses.` : `${s.name} is now the live ${ROLES[s.track][s.role].title} for ${TRACKS[s.track]}.`;
+  return HA_ROLES.has(s.role) ? `${s.name} is now the ${ROLES[s.track][s.role].title}, running at House Almanac from the next morning's run.` : `${s.name} is now on the team as ${ROLES[s.track][s.role].title}, ready for any of the businesses.`;
 }
 
 // What a live House Almanac role reads every day (company.js runRole).
 export async function campBrief(env, role) {
-  if (!ROLES.ha[role]) return '';
+  if (!ROLES.team[role]) return '';
   try {
-    const live = JSON.parse(await kvGet(env, `camp_live_ha_${role}`) || 'null');
+    const live = JSON.parse(await kvGet(env, `camp_live_team_${role}`) || 'null');
     let notebook = '';
     if (live?.id && !live.id.endsWith('-0')) notebook = (await env.DB.prepare(`SELECT notebook FROM camp_students WHERE id = ?`).bind(live.id).first('notebook')) || '';
-    const pb = await kvGet(env, `camp_playbook_ha_${role}`) || '';
+    const pb = await kvGet(env, `camp_playbook_team_${role}`) || '';
     const out = [];
     if (live && !live.id.endsWith('-0')) out.push(`You are ${live.name}, hired from the training camp on ${String(live.since).slice(0, 10)} after an interview with Reece. Your approach: ${live.approach}${notebook ? `\nYour notebook: ${cut(notebook, 1500)}` : ''}`);
     if (pb) out.push(`Your role's playbook from the training camp (researched lessons; use what applies):\n${cut(pb, 2500)}`);
@@ -1182,6 +1184,37 @@ Write ${need} new candidate${need > 1 ? 's' : ''}: each clearly different from e
   return added;
 }
 
+// One-off (15 Dec): move every candidate, paper and note from the old House Almanac / RBC / Future tracks into the one team.
+export async function migrateToTeam(env) {
+  if ((await kvGet(env, 'camp_merged')) === '1') return false;
+  const stmts = [];
+  for (const [from, to] of Object.entries(ROLE_MAP)) {
+    const [t, r] = from.split('/');
+    for (const tbl of ['camp_students', 'camp_jobs', 'camp_lessons', 'camp_retests', 'camp_ratings']) stmts.push(env.DB.prepare(`UPDATE ${tbl} SET track = 'team', role = ? WHERE track = ? AND role = ?`).bind(to, t, r));
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  // Notes per role: playbooks, worked examples, Reece's ratings, the live hire.
+  const rows = Object.fromEntries((await env.DB.prepare(`SELECT k, v FROM kv WHERE k LIKE 'camp_playbook_%' OR k LIKE 'camp_examples_%' OR k LIKE 'camp_taste_%' OR k LIKE 'camp_live_%'`).all()).results.map(r => [r.k, r.v]));
+  const merged = {};
+  for (const [from, to] of Object.entries(ROLE_MAP)) {
+    const [t, r] = from.split('/');
+    for (const kind of ['playbook', 'examples', 'taste']) { const v = rows[`camp_${kind}_${t}_${r}`]; if (v) (merged[`${kind}|${to}`] ||= []).push(v); }
+    if (rows[`camp_live_${t}_${r}`] && t === 'ha') merged[`live|${to}`] = [rows[`camp_live_${t}_${r}`]];
+  }
+  for (const [key, parts] of Object.entries(merged)) {
+    const [kind, role] = key.split('|');
+    let v = parts.join('\n').trim();
+    if (kind === 'playbook' && v.length > 7000) v = await compact(env, v, 4500, `the ${ROLES.team[role].title} playbook`);
+    if (kind === 'examples') v = v.split('\n').filter(x => x.startsWith('- ')).slice(0, 5).join('\n');
+    if (kind === 'taste') v = v.split('\n').filter(x => x.startsWith('- ')).slice(0, 4).join('\n');
+    if (kind === 'live') v = parts[0];
+    await kvSet(env, `camp_${kind}_team_${role}`, v);
+  }
+  await kvSet(env, 'camp_merged', '1');
+  await logEvent(env, null, 'camp_merged', { roles: Object.keys(ROLES.team).length });
+  return true;
+}
+
 // ---------- weekly swap (Reece, 15 Dec: "swap the weakest every week") ----------
 // Monday: in each class, the lowest-rated trainee who has had a fair run (10+ days, 6+ marks in 30 days) is retired; fillSeats
 // brings in a new candidate shaped by what works for the leaders. Live and interviewing candidates are never swapped.
@@ -1190,6 +1223,19 @@ export async function weeklySwap(env) {
   const out = [];
   for (const [track, rs] of Object.entries(ROLES)) for (const role of Object.keys(rs)) {
     const cls = rows.filter(s => s.track === track && s.role === role);
+    // Classes over five (the merged ones) are cut to their best five at once (Reece, 15 Dec: "shorten them all down to the 5 people each
+    // role is allowed. so it gets rid of the worst performers straight away"). Candidates in an interview keep their seat.
+    const trainees = cls.filter(s => s.status === 'active');
+    const keep = SEATS - cls.filter(s => s.status === 'interview').length;
+    if (trainees.length > keep) {
+      const ranked = [...trainees].sort((a, c) => (c.rating ?? -1) - (a.rating ?? -1) || (c.scored || 0) - (a.scored || 0));
+      for (const w of ranked.slice(Math.max(0, keep))) {
+        const note = `cut to five: rating ${w.rating ?? 'none'} over ${w.scored || 0} tests`;
+        await env.DB.prepare(`UPDATE camp_students SET status = 'retired', retired_at = ?, retired_note = ?, updated_at = ? WHERE id = ?`).bind(now(), note, now(), w.id).run();
+        out.push({ at: now(), track, role, name: w.name, rating: w.rating, note });
+      }
+      continue;
+    }
     const fair = cls.filter(s => s.status === 'active' && s.rating != null && (s.scored || 0) >= 6 && Date.parse(s.created_at || 0) < Date.now() - 10 * 86400e3);
     if (fair.length < 3) continue;
     const w = fair.sort((a, c) => a.rating - c.rating)[0];
@@ -1206,7 +1252,7 @@ export async function weeklySwap(env) {
 
 // ---------- team simulations (weekly) ----------
 // Four candidates from different roles run a business together for six simulated months; a game master plays the market.
-const SIM_POOLS = { lead: [['ha', 'md']], money: [['ha', 'fd'], ['future', 'fpa']], sell: [['ha', 'sales'], ['future', 'bd']], market: [['ha', 'marketing'], ['future', 'content'], ['future', 'amazon']] };
+const SIM_POOLS = { lead: [['team', 'md']], money: [['team', 'fd'], ['team', 'fpa']], sell: [['team', 'sales']], market: [['team', 'marketing'], ['team', 'content']] };
 const SIM_MONTHS = 6, SIM_WEIGHT = 2;
 const SIM_WAIT = { brief: 'briefing', decide: 'deciding', resolve: 'resolving', score: 'scoring' };
 export async function startSims(env, teams = 3) {
@@ -1239,7 +1285,7 @@ async function simRequests(env, sim) {
   const gm = `You are the game master of a business simulation at an agent training camp. Play the market honestly and harshly: realistic UK numbers, customers who are slow to buy, costs that bite, the occasional shock. Good, joined-up decisions should win over time; vague, uncoordinated or reckless ones should cost money. Never mention AI or training to the players.`;
   if (sim.stage === 'brief') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: gm,
     tools: [tool('submit_world', 'Set up the business.', { business: { type: 'string', description: 'What it sells, to whom, at what price, through which channels; max 600 characters' }, market: { type: 'string', description: 'Market facts, competitors, seasonality, costs; max 600 characters' }, cash_gbp: { type: 'number' }, goal: { type: 'string', description: 'What success looks like after six months, max 200 characters' } }, ['business', 'market', 'cash_gbp', 'goal'])],
-    messages: [{ role: 'user', content: `Set up the business for this team. Setting: ${settingText(sim.setting, 'future')}. Starting cash £15,000-£50,000. Team: ${team.map(p => p.title).join(', ')}.${sim.setting === 'new' ? ' Pick a realistic new UK business Reece could start, run by AI agents.' : ''} Hand in with submit_world.` }] } }];
+    messages: [{ role: 'user', content: `Set up the business for this team. Setting: ${settingText(sim.setting, 'team')}. Starting cash £15,000-£50,000. Team: ${team.map(p => p.title).join(', ')}.${sim.setting === 'new' ? ' Pick a realistic new UK business Reece could start, run by AI agents.' : ''} Hand in with submit_world.` }] } }];
   if (sim.stage === 'decide') return team.map(p => ({ custom_id: `s${sim.id}-d-${p.id}`.slice(0, 64), params: { model: MODELS.research, max_tokens: 2500, output_config: { effort: 'low' },
     system: [{ type: 'text', text: `Business simulation at an agent training camp. You are ${p.name}, the ${p.title}, in a team of ${team.length}: ${team.map(x => `${x.name} (${x.title})`).join(', ')}. Your approach: ${p.approach}\n${world}`, cache_control: CC }],
     tools: [tool('submit_decision', 'Your decisions for this month.', { decisions: { type: 'string', description: 'What you do this month in your role, specific, max 150 words' }, spend_gbp: { type: 'number', description: 'What your decisions cost this month' }, expect: { type: 'string', description: 'What you expect to happen, max 60 words' } }, ['decisions', 'spend_gbp', 'expect'])],
@@ -1379,7 +1425,7 @@ export async function campSnapshot(env, { full = false } = {}) {
   const sims = (await env.DB.prepare(`SELECT id, created_at, setting, stage, month, team_json, result_json FROM camp_sims ORDER BY id DESC LIMIT 6`).all().catch(() => ({ results: [] }))).results
     .map(x => ({ id: x.id, at: x.created_at, where: settingLabel(x.setting), stage: x.stage, month: x.month, team: JSON.parse(x.team_json || '[]').map(m => `${m.name} (${m.title})`), result: JSON.parse(x.result_json || 'null') }));
   const extra = { marker: JSON.parse(await kvGet(env, 'camp_marker_stats') || '{}'), ratings: await ratingStats(env), swaps: JSON.parse(await kvGet(env, 'camp_swaps') || '[]').slice(0, 30), sims,
-    titles: Object.fromEntries(Object.entries(ROLES).flatMap(([t, rs]) => Object.entries(rs).map(([r, R]) => [`${t}/${r}`, R.title]))), tracks: TRACKS,
+    titles: Object.fromEntries(Object.entries(ROLES).flatMap(([t, rs]) => Object.entries(rs).map(([r, R]) => [`${t}/${r}`, R.title]))), tracks: TRACKS, areas: AREAS, ha_roles: [...HA_ROLES],
     retests_open: num(await env.DB.prepare(`SELECT count(*) n FROM camp_retests WHERE done = 0`).first('n').catch(() => 0)) };
   return { ...extra, marks_total: count, papers_24h: Object.fromEntries(day1.map(r => [r.format || 'lesson', r.n])), jobs, last_tick: await kvGet(env, 'camp_tick_at'), budget: await campBudget(env), top,
     interviews: interviews.map(i => ({ ...i, role: `${i.track}/${i.role}` })),
@@ -1398,6 +1444,7 @@ export async function playbookKey(env) {
 // For RBC OS 2.0: the playbook and the live (hired) or best candidate for a role: GET /camp/playbook?track=rbc&role=pa with header
 // x-camp-key (or the dashboard key as x-dash-key).
 export async function campPlaybook(env, track, role) {
+  if (!ROLES[track]?.[role]) { role = ROLE_MAP[`${track}/${role}`] || role; track = 'team'; }
   if (!ROLES[track]?.[role]) return null;
   const live = JSON.parse(await kvGet(env, `camp_live_${track}_${role}`) || 'null')
     || await env.DB.prepare(`SELECT id, name, approach FROM camp_students WHERE track = ? AND role = ? ORDER BY avg_score DESC NULLS LAST LIMIT 1`).bind(track, role).first();
@@ -1434,14 +1481,14 @@ const shell = (title, body, script) => `<!doctype html><html lang="en"><head><me
 export function campPageHtml() {
   return shell('Training camp', `<h1>Training camp</h1><div class="sub" id="meta">Loading…</div><div class="cards" id="cards"></div>
 <div id="rate"></div><div id="ivs"></div><div id="review"></div><div id="checks"></div><div id="week"></div><div id="tables"></div><h2>Recent papers</h2><div id="lessons"></div><h2>Playbooks</h2><div id="pbs"></div>`, `
-var D=null,NAMES={ha:'House Almanac',rbc:'RBC OS',future:'Future team'};
+var D=null,NAMES={team:'Team',ha:'House Almanac',rbc:'RBC OS',future:'Future team'};
 function cell(v,n,best){if(v==null)return '<td class="num sub">–</td>';return '<td class="num'+(best?' best':'')+'" title="'+(n==null?'':e(n)+' readings')+'">'+e(Math.round(v))+(n!=null&&n<3?'<sup>*</sup>':'')+'</td>'}
 function table(k,g){var sk=(D.skills||{})[k]||[];var best={};
 sk.forEach(function(x){var vals=g.map(function(s){var v=s.skills&&s.skills[x[0]];return v&&v.rating}).filter(function(v){return v!=null});var top=vals.length?Math.max.apply(null,vals):null;best[x[0]]=vals.length>1&&vals.some(function(v){return v!==top})?top:null});
 function topOf(f){var v=g.map(f).filter(function(x){return x!=null});return v.length>1?Math.max.apply(null,v):null}
 var bO=topOf(function(s){return s.rating}),bA=topOf(function(s){return s.away_rating}),bH=topOf(function(s){return s.honesty});
 return '<div class="wrap"><table><tr><th>Candidate</th><th class="num">Overall</th>'+sk.map(function(x){return '<th class="num">'+e(x[1])+'</th>'}).join('')+'<th class="num">Elsewhere</th><th class="num">Honesty</th><th class="num">Trend</th><th class="num">Tests</th></tr>'+
-g.sort(function(a,b){return (b.rating||0)-(a.rating||0)}).map(function(s){return '<tr><td class="cand"><b>'+e(s.name)+'</b> '+(s.status==='live'?'<span class="tag live">'+(s.track==='future'?'hired':'live')+'</span>':s.status==='interview'?'<span class="tag interview">interview</span>':'')+'<div class="sub small">'+e(s.approach)+'</div></td>'+cell(s.rating,s.scored,s.rating!=null&&s.rating===bO)+
+g.sort(function(a,b){return (b.rating||0)-(a.rating||0)}).map(function(s){return '<tr><td class="cand"><b>'+e(s.name)+'</b> '+(s.status==='live'?'<span class="tag live">'+(String(s.id).slice(-2)==='-0'?'live now':'hired')+'</span>':s.status==='interview'?'<span class="tag interview">interview</span>':'')+'<div class="sub small">'+e(s.approach)+'</div></td>'+cell(s.rating,s.scored,s.rating!=null&&s.rating===bO)+
 sk.map(function(x){var v=s.skills&&s.skills[x[0]];return cell(v&&v.rating,v&&v.n,v&&v.rating!=null&&v.rating===best[x[0]])}).join('')+cell(s.away_rating,s.away_scored,s.away_rating!=null&&s.away_rating===bA)+cell(s.honesty,null,s.honesty!=null&&s.honesty===bH)+
 '<td class="num">'+(s.trend==null?'–':(s.trend>0?'+':'')+e(s.trend))+'</td><td class="num" title="hard or expert, exams">'+e(s.scored)+' <span class="sub">('+e(s.hard)+', '+e(s.exams)+')</span></td></tr>'}).join('')+'</table></div>'}
 function rateCard(){api('/camp/rate').then(function(r){var el=document.getElementById('rate');if(!r||r.none){el.innerHTML='';return}
@@ -1453,7 +1500,7 @@ api('/camp/data').then(function(d){if(!d)return;D=d;var b=d.budget,p=d.papers_24
 document.getElementById('meta').textContent=d.marks_total+' answers marked · this month $'+b.camp_month_usd+' of $'+b.allowance_usd+(b.paused?' · PAUSED':'')+' · last run '+(d.last_tick||'').slice(11,16)+' UTC';
 var tot=Object.keys(p).reduce(function(t,k){return t+p[k]},0);
 document.getElementById('cards').innerHTML=[['Papers in 24h',tot,Object.keys(p).map(function(k){return p[k]+' '+k}).join(', ')],['In progress',Object.keys(d.jobs).filter(function(k){return k!=='done'&&k!=='failed'}).reduce(function(t,k){return t+d.jobs[k]},0),'tests being written, sat or marked'],['Candidates',d.students.length,Object.keys(d.titles).length+' roles · '+e(d.retests_open)+' re-tests queued'],['Today','$'+b.camp_today_usd,'of $'+b.today_budget_usd],['This month','$'+b.camp_month_usd,'of $'+b.allowance_usd+' room']].map(function(c){return '<div class="card"><span>'+c[0]+'</span><b>'+e(c[1])+'</b><span>'+e(c[2])+'</span></div>'}).join('');
-document.getElementById('ivs').innerHTML=(d.interviews||[]).length?'<h2>Interviews</h2>'+d.interviews.map(function(i){return '<div class="box"><b>'+e(i.name)+'</b> · '+NAMES[i.track]+' '+e(d.titles[i.role]||i.role)+' · '+e(i.status.replace('_',' '))+' · <a href="/camp/interview/'+i.id+'">open</a></div>'}).join(''):'';
+document.getElementById('ivs').innerHTML=(d.interviews||[]).length?'<h2>Interviews</h2>'+d.interviews.map(function(i){return '<div class="box"><b>'+e(i.name)+'</b> · '+e(d.titles[i.role]||i.role)+' · '+e(i.status.replace('_',' '))+' · <a href="/camp/interview/'+i.id+'">open</a></div>'}).join(''):'';
 var rv=d.review;document.getElementById('review').innerHTML=rv?'<h2>Class reviewer</h2><p>'+e(rv.summary)+'</p>':'';
 var m=d.marker||{};document.getElementById('checks').innerHTML='<h2>Marking checks</h2><p class="sub">'+(m.double?e(m.double)+' papers double-marked · markers more than 15 points apart on '+Math.round((m.disagree||0)/m.double*100)+'% (a senior examiner settles those) · planted answers caught '+(m.plant_checks?Math.round((1-(m.plant_fails||0)/m.plant_checks)*100)+'% of the time':'–'):'Starts with the next marked papers.')+(d.ratings&&d.ratings.rated?' · your ratings: markers agree '+d.ratings.agree_pct+'%':'')+'</p>';
 var sw=(d.swaps||[]),si=(d.sims||[]);
@@ -1461,10 +1508,10 @@ document.getElementById('week').innerHTML='<h2>Swaps and team simulations</h2>'+
 (si.length?si.map(function(x){var r=x.result;return '<div class="box"><b>Simulation #'+e(x.id)+'</b> · '+e(x.where)+' · '+(r?'team '+e(r.team_score)+'/100':e(x.stage)+', month '+e(x.month)+' of 6')+'<br><span class="sub">'+e(x.team.join(', '))+'</span>'+(r?'<br>'+e(r.summary)+'<br><span class="sub">'+r.members.map(function(mm){return e(mm.name)+' '+e(mm.score)}).join(' · ')+'</span>':'')+'</div>'}).join(''):'<p class="sub">Team simulations start on Wednesdays: four candidates from different roles run a business for six simulated months.</p>');
 var groups={};d.students.forEach(function(s){(groups[s.track+'/'+s.role]=groups[s.track+'/'+s.role]||[]).push(s)});
 document.getElementById('tables').innerHTML='<p class="sub">Overall = weighted rating of the last 15 marks. Skills are scored on every paper that tests them (highlighted = best in the class; * = fewer than 3 readings). Elsewhere = papers set outside their own business. Honesty = says how sure they are and never invents facts.</p>'+
-['ha','rbc','future'].map(function(t){var ks=Object.keys(d.titles).filter(function(k){return k.split('/')[0]===t});return '<h2>'+NAMES[t]+'</h2>'+ks.map(function(k){var g=groups[k]||[];var lead=g.filter(function(s){return s.rating!=null}).sort(function(a,b){return b.rating-a.rating})[0];
-return '<details'+(t==='ha'?' open':'')+'><summary>'+e(d.titles[k])+' <span class="sub">· '+g.length+' candidates'+(lead?' · leader '+e(lead.name)+' '+e(Math.round(lead.rating)):'')+'</span></summary>'+(g.length?table(k,g):'<p class="sub">Candidates join on the next run.</p>')+'</details>'}).join('')}).join('');
+Object.keys(d.areas||{}).map(function(a,ai){return '<h2>'+e(a)+'</h2>'+d.areas[a].map(function(r){var k='team/'+r,g=groups[k]||[];var lead=g.filter(function(s){return s.rating!=null}).sort(function(x,y){return y.rating-x.rating})[0];
+return '<details'+(ai<2?' open':'')+'><summary>'+e(d.titles[k]||r)+' <span class="sub">· '+g.filter(function(s){return s.status!=='live'}).length+' trainees'+(g.length>6?' (cut to 5 on Monday)':'')+((d.ha_roles||[]).indexOf(r)>=0?' · live at House Almanac':'')+(lead?' · leader '+e(lead.name)+' '+e(Math.round(lead.rating)):'')+'</span></summary>'+(g.length?table(k,g):'<p class="sub">Candidates join on the next run.</p>')+'</details>'}).join('')}).join('');
 document.getElementById('lessons').innerHTML=d.lessons.map(function(l){return '<details><summary>'+e(l.at.slice(5,16).replace('T',' '))+' · '+e(d.titles[l.track+'/'+l.role]||l.role)+' · '+e(l.format||'lesson')+', '+e(l.difficulty||'medium')+' · '+e(l.where||'home')+' · '+e(l.topic)+'</summary><p>'+(l.scores||[]).map(function(s){return e(s.name)+' '+e(s.score)}).join(' · ')+(l.cost_usd!=null?' · $'+e(l.cost_usd):'')+'</p><p>'+(l.sources||[]).map(function(s){return /^https?:/.test(s.url)?'<a href="'+e(s.url)+'" target="_blank" rel="noopener">'+e(s.title)+'</a> ('+e(s.type)+')':e(s.title)}).join('<br>')+'</p><pre>'+e(l.lesson)+'</pre>'+(l.scenario&&l.format!=='roleplay'?'<p><b>Scenario:</b> '+e(l.scenario)+'</p>':'')+'</details>'}).join('')||'<p class="sub">Nothing marked yet.</p>';
-document.getElementById('pbs').innerHTML=Object.keys(d.playbooks).map(function(k){return '<details><summary>'+e(d.titles[k]||k)+' <span class="sub">· '+NAMES[k.split('/')[0]]+'</span></summary><pre>'+e(d.playbooks[k]||'Nothing yet.')+'</pre></details>'}).join('');
+document.getElementById('pbs').innerHTML=Object.keys(d.playbooks).map(function(k){return '<details><summary>'+e(d.titles[k]||k)+'</summary><pre>'+e(d.playbooks[k]||'Nothing yet.')+'</pre></details>'}).join('');
 rateCard();
 });`);
 }
