@@ -308,6 +308,10 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   sales, marketing, website, ops) still feed House Almanac's live team: campBrief reads camp_live_team_<role> and camp_playbook_team_<role>;
   incumbents (-0, status live) stay outside the five. /camp/playbook still accepts the old track=rbc&role=pa. weeklySwap: a class with more
   than 5 active trainees is cut to its best 5 (interviewees keep their seat); otherwise the weakest eligible one is swapped.
+  **Design challenge (Reece, 15 Dec: "give it to some of the team to design the best one and i can pick")**: agent camp_design
+  (POST /admin/agent/run {agent:'camp_design'}) has the best candidate in website, brand and data each write a full camp page (KV
+  camp_design_<n>; placeholder /*CAMP_HELPERS*/ gets KEY_JS). Reece picks at /camp/designs (POST /camp/design/pick {n}); /camp serves
+  KV camp_design_live, else the original, which stays at /camp/classic.
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)

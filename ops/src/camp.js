@@ -1541,3 +1541,77 @@ function decide(x){var n=document.getElementById('note').value;api('/camp/interv
 document.getElementById('hire').onclick=function(){decide('hire')};document.getElementById('no').onclick=function(){decide('not_yet')};
 load();`);
 }
+
+// ---------- design challenge (Reece, 15 Dec: "change up the dashboard view ... give it to some of the team to design the best one and i
+// can pick from that") ----------
+// The leaders of the Website, Brand and Dashboards classes each design the camp page from the live data; Reece picks one at /camp/designs
+// and /camp then serves it (the original stays at /camp/classic).
+const DESIGNERS = ['website', 'brand', 'data'];
+function sampleOf(d) {
+  const one = (a, n = 2) => (Array.isArray(a) ? a.slice(0, n) : a);
+  return { ...d, students: one(d.students, 3), lessons: one(d.lessons, 2).map(l => ({ ...l, lesson: cut(l.lesson, 200) })), swaps: one(d.swaps, 2), sims: one(d.sims, 1), interviews: one(d.interviews, 1),
+    playbooks: Object.fromEntries(Object.entries(d.playbooks || {}).slice(0, 2).map(([k, v]) => [k, cut(v, 200)])), skills: Object.fromEntries(Object.entries(d.skills || {}).slice(0, 2)) };
+}
+export async function runCampDesign(env, step = inline) {
+  const rows = await step.do('pick designers', async () => {
+    const lg = await league(env);
+    // The best-rated candidate in each class; a class with no marks yet (new roles) sends its first candidate.
+    return DESIGNERS.map(role => lg.filter(s => s.role === role && ['active', 'live', 'interview'].includes(s.status) && !String(s.id).endsWith('-0')).sort((a, c) => (c.rating ?? -1) - (a.rating ?? -1))[0]).filter(Boolean)
+      .map(s => ({ id: s.id, name: s.name, role: s.role, title: ROLES.team[s.role].title, approach: s.approach, rating: s.rating }));
+  });
+  const sample = await step.do('sample data', async () => JSON.stringify(sampleOf(await campSnapshot(env, { full: true }))).slice(0, 14000));
+  const made = [];
+  for (const [i, s] of rows.entries()) {
+    const r = await step.do(`design ${i + 1} ${s.name}`, { retries: { limit: 1, delay: '1 minute' }, timeout: '15 minutes' }, async () => {
+      const { text } = await claude(env, { model: MODELS.research, maxTokens: 32000, effort: 'medium', meter: 'camp',
+        system: `You are ${s.name}, a candidate ${s.title} at an agent training camp. Your approach: ${s.approach}
+You have been given a real design job by Reece, the owner and investor: redesign the training camp's live page. He finds the current one dreadful. He is senior and impatient: he wants to see at a glance who is good, who is improving, what needs him (interviews, answers to rate) and what it costs, and only drill into detail when he chooses. Visual, numbers first, plain English, not the workings.`,
+        messages: [{ role: 'user', content: `Design and build the page. Return two things:
+1. One line starting "RATIONALE:" (max 300 characters): your design idea in plain words.
+2. The complete page in one \`\`\`html block: a full HTML document, all CSS and JS inline, no external scripts (Google Fonts allowed), works at phone width (16px gutters, no sideways page scroll) and desktop, light and dark (prefers-color-scheme), body has an explicit background.
+
+Data: the page loads it in the browser. Put exactly <script>/*CAMP_HELPERS*/</script> before your own script: it provides api(path, body) (GET when no body, POST JSON when body; returns a promise of the parsed JSON, or null if locked) and e(s) (HTML-escape). Wrap everything in <div id="app">…</div> and add <div id="locked" style="display:none">Open this page from your camp link once.</div>. Then: api('/camp/data').then(function(d){ if(!d) return; render... }).
+
+The data (this is a trimmed sample of the real shape; the real one has ~100 students and 20 roles):
+${sample}
+
+Notes on the data: students[] have rating (overall, 0-100), skills {key:{rating,n}} (labels in d.skills['team/<role>'] as [key,label] pairs), away_rating (in other businesses), honesty, trend, scored, hard, exams, status (active, live = running House Almanac now if id ends "-0" else hired, interview). d.titles maps 'team/<role>' to the role title; d.areas groups roles; d.budget is the money ($ this month vs allowance, today vs today's budget); d.papers_24h counts by format; d.interviews link to /camp/interview/<id>; d.review.summary is the class reviewer's note; d.marker is marking-check stats {double, disagree, plant_checks, plant_fails}; d.ratings {rated, agree_pct}; d.swaps (retired each Monday), d.sims (team simulations, result.team_score), d.lessons (recent papers with scores and sources), d.playbooks (per role).
+
+Must include, somewhere sensible: headline numbers; anything that needs Reece (open interviews with a link; a "Rate an answer" card: GET api('/camp/rate') gives {result_id, role, format, topic, setting, questions[], answers[], scenarios[], plans[], transcript[] or null, situation, stats} or {none:true}; POST api('/camp/rate', {result_id, verdict:'good'|'ok'|'bad', note}) returns {marker_score, agree, stats} — show the result then load the next); every role with its candidates ranked, overall + five skills + elsewhere + honesty, best in role made obvious; who is rising or falling; swaps and simulations; marking checks; recent papers and playbooks available on demand (collapsed). Make it genuinely good to look at.` }] });
+      const rationale = (text.match(/RATIONALE:\s*(.+)/) || [])[1] || '';
+      const html = (text.match(/```html\s*([\s\S]*?)```/) || [])[1] || '';
+      if (!/<html[\s>]/i.test(html) || !html.includes('/*CAMP_HELPERS*/')) throw new Error(`design by ${s.name} came back without a usable page`);
+      await kvSet(env, `camp_design_${i + 1}`, JSON.stringify({ at: now(), by: s, rationale: cut(rationale, 400), html }));
+      return { n: i + 1, name: s.name, chars: html.length };
+    });
+    made.push(r);
+  }
+  await kvSet(env, 'camp_designs_n', String(made.length));
+  return { final: `Designs: ${made.map(m => `${m.n} ${m.name}`).join(', ')}`, log: [] };
+}
+export async function designPage(env, n) {
+  const d = JSON.parse(await kvGet(env, `camp_design_${n}`) || 'null');
+  if (!d?.html) return null;
+  return d.html.replace('/*CAMP_HELPERS*/', () => KEY_JS);
+}
+export async function campPageLive(env) {
+  const n = await kvGet(env, 'camp_design_live');
+  return (n && await designPage(env, n)) || campPageHtml();
+}
+export async function designsPageHtml(env) {
+  const n = num(await kvGet(env, 'camp_designs_n'));
+  const live = await kvGet(env, 'camp_design_live');
+  const list = [];
+  for (let i = 1; i <= n; i++) { const d = JSON.parse(await kvGet(env, `camp_design_${i}`) || 'null'); if (d) list.push({ i, by: d.by, rationale: d.rationale, at: d.at }); }
+  return shell('Pick a design', `<h1>Pick a design for the camp page</h1><p class="sub">The leaders of the Website, Brand and Dashboards classes each designed one from the live data. Open each, then choose. The original stays at <a href="/camp/classic">/camp/classic</a>.</p>
+${list.map(x => `<div class="box"><b>Design ${x.i} by ${x.by.name}</b> · ${x.by.title}${x.by.rating != null ? ` (rating ${Math.round(x.by.rating)})` : ' (new to the camp)'}<br><span class="sub">${String(x.by.approach).replace(/[<>&]/g, '')}</span><p>${String(x.rationale).replace(/[<>&]/g, '')}</p><div class="row"><a href="/camp/design/${x.i}" target="_blank"><button>Open</button></a><button class="hire" data-i="${x.i}">${String(live) === String(x.i) ? 'In use ✓' : 'Use this one'}</button></div></div>`).join('') || '<p class="sub">The designs are being made. Check back in a few minutes.</p>'}
+<div class="row"><button class="no" data-i="0">${live ? 'Go back to the original' : 'Original in use'}</button></div><p class="sub" id="done"></p>`, `
+document.querySelectorAll('button[data-i]').forEach(function(b){b.onclick=function(){api('/camp/design/pick',{n:Number(b.getAttribute('data-i'))}).then(function(r){document.getElementById('done').textContent=r&&r.result||'';setTimeout(function(){location.reload()},900)})}});`);
+}
+export async function pickDesign(env, n) {
+  if (!n) { await kvSet(env, 'camp_design_live', ''); return 'Back to the original page.'; }
+  if (!(await designPage(env, n))) return 'No such design.';
+  await kvSet(env, 'camp_design_live', String(n));
+  await logEvent(env, null, 'camp_design_picked', { n });
+  return `Design ${n} is now the camp page.`;
+}

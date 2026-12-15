@@ -56,10 +56,15 @@ export default {
       if (p === '/dashboard' || p === '/dashboard/') { const d = await import('./dashboard.js'); return d.dashboardPage(); }
       if (p === '/dashboard/data') { await ensureSchema(env); const d = await import('./dashboard.js'); return d.dashboardData(req, env); }
       // The agent training camp (camp.js): page and data behind the dashboard key; RBC OS reads a role's playbook with the same key.
-      if (p === '/camp' || p === '/camp/') { const c = await import('./camp.js'); return new Response(c.campPageHtml(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
+      const HTMLH = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+      if (p === '/camp' || p === '/camp/') { await ensureSchema(env); const c = await import('./camp.js'); return new Response(await c.campPageLive(env), { headers: HTMLH }); }
+      if (p === '/camp/classic') { const c = await import('./camp.js'); return new Response(c.campPageHtml(), { headers: HTMLH }); }
+      if (p === '/camp/designs') { await ensureSchema(env); const c = await import('./camp.js'); return new Response(await c.designsPageHtml(env), { headers: HTMLH }); }
+      const dzM = p.match(/^\/camp\/design\/(\d+)$/);
+      if (dzM) { await ensureSchema(env); const c = await import('./camp.js'); const h = await c.designPage(env, Number(dzM[1])); return new Response(h || 'Not ready yet.', { status: h ? 200 : 404, headers: HTMLH }); }
       const ivM = p.match(/^\/camp\/interview\/(\d+)(\/(data|ask|decide))?$/);
       if (ivM && !ivM[3]) { const c = await import('./camp.js'); return new Response(c.interviewPageHtml(ivM[1]), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
-      if (p === '/camp/data' || p === '/camp/playbook' || p === '/camp/rate' || ivM) {
+      if (p === '/camp/data' || p === '/camp/playbook' || p === '/camp/rate' || p === '/camp/design/pick' || ivM) {
         await ensureSchema(env);
         const d = await import('./dashboard.js'); const c = await import('./camp.js');
         // /camp/data: the dashboard key. /camp/playbook also takes its own read-only key (x-camp-key) so RBC OS needn't hold the dashboard key.
@@ -69,6 +74,7 @@ export default {
         const H = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
         if (diff) return new Response(JSON.stringify({ error: 'locked' }), { status: 403, headers: H });
         if (p === '/camp/data') return new Response(JSON.stringify(await c.campSnapshot(env, { full: true })), { headers: H });
+        if (p === '/camp/design/pick') { const body = await req.json().catch(() => ({})); return new Response(JSON.stringify({ result: await c.pickDesign(env, Number(body.n) || 0) }), { headers: H }); }
         // Reece rates an anonymous answer (good / ok / bad); the markers learn his taste from it.
         if (p === '/camp/rate') {
           if (req.method === 'POST') { const body = await req.json().catch(() => ({})); return new Response(JSON.stringify(await c.rateAnswer(env, Number(body.result_id), body.verdict, body.note || '')), { headers: H }); }
@@ -196,7 +202,7 @@ async function admin(req, env, url) {
   if (p === '/stripe/reconcile' && req.method === 'POST') return json(await reconcileStripe(env));
   if (p === '/check') return json(await systemsCheck(env));
   if (p === '/status/rebuild' && req.method === 'POST') return json(await buildStatus(env));
-  if (p === '/agent/run' && req.method === 'POST') return json(await startAgent(env, ['growth', 'improve'].includes(body.agent) ? body.agent : 'ops', 'manual-' + Date.now()));
+  if (p === '/agent/run' && req.method === 'POST') return json(await startAgent(env, ['growth', 'improve', 'camp_design'].includes(body.agent) ? body.agent : 'ops', 'manual-' + Date.now()));
   if (p === '/outbox') return json((await env.DB.prepare('SELECT id, created_at, to_email, outlet, kind, subject, text, status, sent_at, source_url FROM outbox_queue ORDER BY created_at DESC LIMIT 100').all()).results);
   // Admin-only: how long each key is (never the value), to spot empty or mis-pasted secrets.
   if (p === '/keys') return json(Object.fromEntries(['ANTHROPIC_API_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'PRODIGI_API_KEY', 'ETSY_KEYSTRING', 'ETSY_SHARED_SECRET']

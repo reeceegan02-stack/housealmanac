@@ -273,6 +273,10 @@ export class AgentWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
     const env = this.env;
     const which = event.payload?.agent;
+    if (which === 'camp_design') { // the design challenge: one step per designer
+      try { const { runCampDesign } = await import('./camp.js'); const r = await runCampDesign(env, step); return { final: r.final }; }
+      catch (e) { await step.do('log error', async () => { await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) }); return true; }); throw e; }
+    }
     if (which === 'camp_tick') { // the training camp's tick runs as several steps (poll, ingest chunks, plan and submit)
       try { const r = await runCampTick(env, step); return { final: String(r.final).slice(0, 1500) }; }
       catch (e) { await step.do('log error', async () => { await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) }); return true; }); throw e; }
