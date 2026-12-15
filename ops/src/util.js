@@ -80,6 +80,11 @@ const MIGRATIONS = [
   `ALTER TABLE camp_results ADD COLUMN format TEXT`,
   `ALTER TABLE camp_results ADD COLUMN difficulty TEXT`,
   `ALTER TABLE camp_results ADD COLUMN weight REAL`,
+  // Five skill scores per mark, and the business each paper is set in (15 Dec 2026).
+  `ALTER TABLE camp_results ADD COLUMN skills_json TEXT`,
+  `ALTER TABLE camp_results ADD COLUMN setting TEXT`,
+  `ALTER TABLE camp_lessons ADD COLUMN setting TEXT`,
+  `ALTER TABLE camp_jobs ADD COLUMN setting TEXT`,
   `ALTER TABLE investor_messages ADD COLUMN channel TEXT`,
   `ALTER TABLE prospects ADD COLUMN domain TEXT`,
   `ALTER TABLE prospects ADD COLUMN website TEXT`,
@@ -145,7 +150,7 @@ export async function updateOrder(env, id, fields) {
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const CODE_VERSION = '2026-12-14.camp3';
+export const CODE_VERSION = '2026-12-15.camp4';
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json', 'x-ha-version': CODE_VERSION } });
 }

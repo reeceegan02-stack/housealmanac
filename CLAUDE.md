@@ -275,6 +275,14 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   marking /100; rating = weighted mean of the last 15 (weight = format × difficulty). D1 camp_lessons / camp_results / camp_students; KV
   camp_playbook_<track>_<role>; HA live roles read their playbook daily (company.js runRole → campBrief). D1 query budget: ~1,000 per
   invocation, so reads are bulk and writes use DB.batch (max ~340 per step in tests).
+  **Any business, five skills (Reece, 15 Dec)**: "they shouldn't only be judged on House Almanac decisions ... any business i want to
+  start or run ... come up with a new business or put them in RBC and have them run one of my clients"; "5 point scores plus an overall".
+  Every paper is set somewhere (SETTING_CYCLE, camp_jobs/camp_lessons/camp_results.setting): home, an anonymised RBC-type client
+  (CLIENTS), another UK business (OTHERS) or a new business the candidate must come up with for Reece. Each role has five skills
+  (SKILLS); questions are tagged with one, the marker scores each skill tested (camp_results.skills_json); league() gives per-skill
+  ratings, home vs elsewhere. The /camp page shows overall + 5 skills + elsewhere, best in class highlighted. Interview bar also needs
+  4+ tests outside their own business rated 80+ and no skill (3+ readings) under 70; the pack adds a new business they'd start.
+  Actually running a real RBC client is not done from here: a hired RBC candidate reaches RBC OS through /camp/playbook.
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)
