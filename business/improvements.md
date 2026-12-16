@@ -114,3 +114,4 @@ Format: name · change · metric that judges it · started · judge on (date or 
 - 2026-12-15: Fixed the nightly improvement reviewer crash (14 Dec: a list field came back as text).
 - 2026-12-15: Training camp: House Almanac, RBC and Future team merged into one team of 20 roles (Reece's request); Monday's swap cuts any class over five to its best five.
 - 2026-12-15: Training camp design challenge: Website, Brand and Dashboards leaders each design the camp page; Reece picks at /camp/designs (original at /camp/classic).
+- 2026-12-16: Camp marking checks: dropped the "good" planted answer (built from the teacher's bare model-answer notes; markers rightly scored it 12-55 vs real candidates 73-91, so 18 of 22 papers were wrongly flagged). The vague planted answer was caught on every paper (0-3/100) and stays. Admin GET /admin/camp/markers shows per-paper plant scores.

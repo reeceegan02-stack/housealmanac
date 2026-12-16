@@ -409,11 +409,12 @@ ${key}`, cache_control: CC }],
   };
 }
 
-// Planted answers on double-marked papers: the model answers (should score high) and an empty, vague one (should score low).
+// A planted answer on double-marked papers: a vague, over-confident non-answer that must score under 35. (15-16 Dec a second,
+// "good" plant built from the teacher's short model-answer notes was dropped: markers rightly scored those bare notes 12-55 while real
+// candidates scored 73-91, so it flagged correct marking as failures. The vague plant was caught on every paper.)
 function plants(job, L) {
   if (job.format === 'roleplay' || !L.test?.length) return {};
   return {
-    __gold: { answers: L.test.map(q => q.model_answer), confidence: L.test.map(() => 4), scenarios: (L.scenarios || []).map(s => `I would act on these points, in this order: ${String(s.rubric).replace(/^WHAT ACTUALLY HAPPENED:[^\n]*\n?/i, '')}`) },
     __junk: { answers: L.test.map(() => 'It depends on the circumstances. I would look into it carefully and do what is sensible for the business.'), confidence: L.test.map(() => 5), scenarios: (L.scenarios || []).map(() => 'I would review the situation, talk to the team and make a sensible decision.') },
   };
 }
@@ -747,6 +748,8 @@ export async function ingestChunk(env, batchId, url, offset, size) {
   }
   if (mstats.double) {
     const st = JSON.parse(await kvGet(env, 'camp_marker_stats') || '{}');
+    // 16 Dec: plant_fails up to now came from the retired "good" plant (the vague plant was caught on all 23 papers), so the count restarts at 0.
+    if (!st.v2) { st.plant_fails = 0; st.v2 = true; }
     for (const [k, v] of Object.entries(mstats)) st[k] = (st[k] || 0) + v;
     st.at = now();
     await kvSet(env, 'camp_marker_stats', JSON.stringify(st));
@@ -761,7 +764,7 @@ function markerCheck(data) {
   const a = by('m'), b = by('m2');
   let gap = 0, planted = false, plantFail = false;
   for (const [sid, L] of Object.entries(data.letters || {})) {
-    if (sid === '__gold') { planted = true; if ((a[L] ?? 100) < 70 || (b[L] ?? 100) < 70) plantFail = true; continue; }
+    if (sid === '__gold') continue; // retired plant (papers marked before 16 Dec)
     if (sid === '__junk') { planted = true; if ((a[L] ?? 0) > 35 || (b[L] ?? 0) > 35) plantFail = true; continue; }
     if (a[L] != null && b[L] != null) gap = Math.max(gap, Math.abs(a[L] - b[L]));
   }
@@ -1623,7 +1626,7 @@ export async function pickDesign(env, n) {
 
 // Paper-by-paper view of the planted-answer checks (15 Dec: 22 missed; this shows which plant, which marker and what score).
 export async function markerDetail(env, limit = 120) {
-  const rows = (await env.DB.prepare(`SELECT id, format, difficulty, role, data_json FROM camp_jobs WHERE stage = 'done' AND id % 4 = 0 AND format != 'drill' AND data_json LIKE '%__gold%' ORDER BY id DESC LIMIT ?`).bind(limit).all()).results;
+  const rows = (await env.DB.prepare(`SELECT id, format, difficulty, role, data_json FROM camp_jobs WHERE stage = 'done' AND id % 4 = 0 AND format != 'drill' AND data_json LIKE '%__junk%' ORDER BY id DESC LIMIT ?`).bind(limit).all()).results;
   return rows.map(j => {
     const d = JSON.parse(j.data_json || '{}');
     const L = d.letters || {}, by = (k, c) => (d.mk?.[k] || []).find(m => m.c === c)?.score;

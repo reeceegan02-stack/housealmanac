@@ -290,8 +290,8 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   New formats: case (real company at a turning point; the rubric starts "WHAT ACTUALLY HAPPENED"), roleplay (3 replies each with a
   hidden-brief character, Haiku plays it; lesson=situation, scenario=character, scenarios_json=[{opening}]), drill (one candidate: missed
   questions from camp_retests, due after 6 days, max 6 open, expire 21 days, plus weakest skill; ~15% of spend). Answers carry confidence
-  1-5; markers score honesty (skills_json._honesty). Every 4th paper is double-marked (m + m2) with planted answers (__gold = model answers,
-  must score 70+; __junk = vague, must score under 35); a gap over 15 or a failed plant → senior examiner m3, final = median
+  1-5; markers score honesty (skills_json._honesty). Every 4th paper is double-marked (m + m2) with a planted answer (__junk = vague,
+  must score under 35; the __gold model-answer plant was dropped 16 Dec: bare notes, flagged correct marking); a gap over 15 or a failed plant → senior examiner m3, final = median
   (camp_marker_stats). Best answer (75+) per paper → KV camp_examples_<track>_<role> (last 5), shown to the class before each paper.
   Reece's taste: /camp page "Rate an answer" (GET/POST /camp/rate, D1 camp_ratings) → KV camp_taste_<track>_<role> (last 4) in the
   marker's prompt; agreement shown. Weekly swap (cron Monday 06:00+ UTC, weeklySwap): in each class the lowest-rated active trainee with
