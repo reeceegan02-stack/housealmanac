@@ -202,6 +202,7 @@ async function admin(req, env, url) {
   if (p === '/stripe/reconcile' && req.method === 'POST') return json(await reconcileStripe(env));
   if (p === '/check') return json(await systemsCheck(env));
   if (p === '/status/rebuild' && req.method === 'POST') return json(await buildStatus(env));
+  if (p === '/camp/markers') { const c = await import('./camp.js'); return json(await c.markerDetail(env)); }
   if (p === '/agent/run' && req.method === 'POST') return json(await startAgent(env, ['growth', 'improve', 'camp_design', 'camp_tick'].includes(body.agent) ? body.agent : 'ops', 'manual-' + Date.now()));
   if (p === '/outbox') return json((await env.DB.prepare('SELECT id, created_at, to_email, outlet, kind, subject, text, status, sent_at, source_url FROM outbox_queue ORDER BY created_at DESC LIMIT 100').all()).results);
   // Admin-only: how long each key is (never the value), to spot empty or mis-pasted secrets.

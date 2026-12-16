@@ -1620,3 +1620,15 @@ export async function pickDesign(env, n) {
   await logEvent(env, null, 'camp_design_picked', { n });
   return `Design ${n} is now the camp page.`;
 }
+
+// Paper-by-paper view of the planted-answer checks (15 Dec: 22 missed; this shows which plant, which marker and what score).
+export async function markerDetail(env, limit = 120) {
+  const rows = (await env.DB.prepare(`SELECT id, format, difficulty, role, data_json FROM camp_jobs WHERE stage = 'done' AND id % 4 = 0 AND format != 'drill' AND data_json LIKE '%__gold%' ORDER BY id DESC LIMIT ?`).bind(limit).all()).results;
+  return rows.map(j => {
+    const d = JSON.parse(j.data_json || '{}');
+    const L = d.letters || {}, by = (k, c) => (d.mk?.[k] || []).find(m => m.c === c)?.score;
+    const pl = (sid) => L[sid] ? { m: by('m', L[sid]), m2: by('m2', L[sid]), m3: by('m3', L[sid]) } : null;
+    const real = Object.entries(L).filter(([sid]) => !sid.startsWith('__')).map(([, c]) => by('m', c)).filter(x => x != null);
+    return { id: j.id, format: j.format, difficulty: j.difficulty, role: j.role, gold: pl('__gold'), junk: pl('__junk'), real_avg: real.length ? Math.round(real.reduce((a, c) => a + c, 0) / real.length) : null, senior: !!d.need3 };
+  });
+}
