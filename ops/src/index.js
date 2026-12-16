@@ -58,13 +58,15 @@ export default {
       // The agent training camp (camp.js): page and data behind the dashboard key; RBC OS reads a role's playbook with the same key.
       const HTMLH = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
       if (p === '/camp' || p === '/camp/') { await ensureSchema(env); const c = await import('./camp.js'); return new Response(await c.campPageLive(env), { headers: HTMLH }); }
+      if (p === '/camp/sims') { const c = await import('./camp.js'); return new Response(c.simsPageHtml(), { headers: HTMLH }); }
       if (p === '/camp/classic') { const c = await import('./camp.js'); return new Response(c.campPageHtml(), { headers: HTMLH }); }
       if (p === '/camp/designs') { await ensureSchema(env); const c = await import('./camp.js'); return new Response(await c.designsPageHtml(env), { headers: HTMLH }); }
       const dzM = p.match(/^\/camp\/design\/(\d+)$/);
       if (dzM) { await ensureSchema(env); const c = await import('./camp.js'); const h = await c.designPage(env, Number(dzM[1])); return new Response(h || 'Not ready yet.', { status: h ? 200 : 404, headers: HTMLH }); }
       const ivM = p.match(/^\/camp\/interview\/(\d+)(\/(data|ask|decide))?$/);
       if (ivM && !ivM[3]) { const c = await import('./camp.js'); return new Response(c.interviewPageHtml(ivM[1]), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }); }
-      if (p === '/camp/data' || p === '/camp/playbook' || p === '/camp/rate' || p === '/camp/design/pick' || ivM) {
+      const simM = p.match(/^\/camp\/sim\/(\d+)\/data$/);
+      if (p === '/camp/data' || p === '/camp/playbook' || p === '/camp/rate' || p === '/camp/design/pick' || p === '/camp/sims/data' || simM || ivM) {
         await ensureSchema(env);
         const d = await import('./dashboard.js'); const c = await import('./camp.js');
         // /camp/data: the dashboard key. /camp/playbook also takes its own read-only key (x-camp-key) so RBC OS needn't hold the dashboard key.
@@ -74,6 +76,8 @@ export default {
         const H = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
         if (diff) return new Response(JSON.stringify({ error: 'locked' }), { status: 403, headers: H });
         if (p === '/camp/data') return new Response(JSON.stringify(await c.campSnapshot(env, { full: true })), { headers: H });
+        if (p === '/camp/sims/data') return new Response(JSON.stringify(await c.simList(env)), { headers: H });
+        if (simM) return new Response(JSON.stringify(await c.simDetail(env, Number(simM[1])) || { error: 'not found' }), { headers: H });
         if (p === '/camp/design/pick') { const body = await req.json().catch(() => ({})); return new Response(JSON.stringify({ result: await c.pickDesign(env, Number(body.n) || 0) }), { headers: H }); }
         // Reece rates an anonymous answer (good / ok / bad); the markers learn his taste from it.
         if (p === '/camp/rate') {

@@ -1600,7 +1600,8 @@ Must include, somewhere sensible: headline numbers; anything that needs Reece (o
 export async function designPage(env, n) {
   const d = JSON.parse(await kvGet(env, `camp_design_${n}`) || 'null');
   if (!d?.html) return null;
-  return d.html.replace('/*CAMP_HELPERS*/', () => KEY_JS);
+  const simLink = `<script>setTimeout(function(){var done=false;document.querySelectorAll('summary,h2,h3').forEach(function(el){if(!done&&/simulation/i.test(el.textContent)){var a=document.createElement('a');a.href='/camp/sims';a.textContent=' Open the simulations →';a.style.cssText='font-weight:600;margin-left:8px';el.appendChild(a);done=true}});if(!done){var b=document.createElement('a');b.href='/camp/sims';b.textContent='Team simulations →';b.style.cssText='position:fixed;right:16px;bottom:16px;background:#9c3f2a;color:#fff;padding:10px 14px;border-radius:8px;text-decoration:none;font:600 14px system-ui';document.body.appendChild(b)}},1500)</script>`;
+  return d.html.replace('/*CAMP_HELPERS*/', () => KEY_JS).replace(/<\/body>/i, () => `${simLink}</body>`);
 }
 export async function campPageLive(env) {
   const n = await kvGet(env, 'camp_design_live');
@@ -1634,4 +1635,32 @@ export async function markerDetail(env, limit = 120) {
     const real = Object.entries(L).filter(([sid]) => !sid.startsWith('__')).map(([, c]) => by('m', c)).filter(x => x != null);
     return { id: j.id, format: j.format, difficulty: j.difficulty, role: j.role, gold: pl('__gold'), junk: pl('__junk'), real_avg: real.length ? Math.round(real.reduce((a, c) => a + c, 0) / real.length) : null, senior: !!d.need3 };
   });
+}
+
+// ---------- team simulations, month by month (Reece, 16 Dec: "be able to see what they did and why they score so poor") ----------
+export async function simList(env) {
+  return (await env.DB.prepare(`SELECT id, created_at, setting, stage, month, team_json, result_json FROM camp_sims ORDER BY id DESC LIMIT 30`).all().catch(() => ({ results: [] }))).results
+    .map(x => ({ id: x.id, at: x.created_at, where: settingText(x.setting, 'team'), stage: x.stage, month: x.month, team: JSON.parse(x.team_json || '[]').map(m => ({ name: m.name, title: m.title })), result: JSON.parse(x.result_json || 'null') }));
+}
+export async function simDetail(env, id) {
+  const x = await env.DB.prepare(`SELECT * FROM camp_sims WHERE id = ?`).bind(id).first();
+  if (!x) return null;
+  const st = JSON.parse(x.state_json || '{}');
+  return { id: x.id, at: x.created_at, where: settingText(x.setting, 'team'), stage: x.stage, month: x.month, error: x.error, team: JSON.parse(x.team_json || '[]').map(m => ({ id: m.id, name: m.name, title: m.title, approach: m.approach })),
+    world: st.world || null, months: st.months || [], pending: st.pending || null, result: JSON.parse(x.result_json || 'null') };
+}
+export function simsPageHtml() {
+  return shell('Team simulations', `<p class="sub"><a href="/camp">← Camp</a></p><h1>Team simulations</h1><p class="sub">Every Wednesday three teams of four run a business for six simulated months against a game master who plays the market. Tap a simulation to see every month: what each person decided, what happened and how it was scored.</p><div id="list">Loading…</div><div id="one"></div>`, `
+function money(v){return v==null?'–':'£'+Math.round(v).toLocaleString('en-GB')}
+function spark(ms,key,col){var v=ms.map(function(m){return (m.result||{})[key]||0});if(!v.length)return '';var mx=Math.max.apply(null,v.concat([1])),mn=Math.min.apply(null,v.concat([0]));var w=220,h=48,pts=v.map(function(x,i){return (v.length<2?w/2:i*(w/(v.length-1)))+','+(h-4-(x-mn)/(mx-mn||1)*(h-8))}).join(' ');return '<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img"><polyline fill="none" stroke="'+col+'" stroke-width="2.5" points="'+pts+'"/></svg>'}
+function show(id){api('/camp/sim/'+id+'/data').then(function(s){if(!s)return;var r=s.result,ms=s.months||[];var w=s.world||{};
+var h='<div class="box"><h2>Simulation #'+e(s.id)+(r?' · team '+e(r.team_score)+'/100':' · '+e(s.stage)+', month '+e(s.month)+' of 6')+'</h2><p class="sub">Set in '+e(s.where)+'</p>'+(w.business?'<p><b>The business:</b> '+e(w.business)+'</p><p><b>The market:</b> '+e(w.market)+'</p><p><b>Starting cash:</b> '+money(w.cash_gbp)+' · <b>Goal:</b> '+e(w.goal)+'</p>':'')+'</div>';
+if(r){h+='<div class="box"><h2>How they were scored</h2><p>'+e(r.summary)+'</p><p class="sub">Each person\\'s mark = the average of their own score and the team score ('+e(r.team_score)+').</p>'+r.members.map(function(m){return '<p><b>'+e(m.name)+'</b> · '+e(m.title)+' · own score '+e(m.score)+' → mark '+Math.round((m.score+r.team_score)/2)+'<br><span class="sub">'+e(m.feedback)+'</span></p>'}).join('')+'</div>'}
+if(ms.length){h+='<div class="box"><h2>Six months at a glance</h2><div class="row"><div><span class="sub">Revenue</span><br>'+spark(ms,'revenue_gbp','#4a7a4f')+'</div><div><span class="sub">Cash</span><br>'+spark(ms,'cash_gbp','#9c3f2a')+'</div><div><span class="sub">Customers</span><br>'+spark(ms,'customers','#3b5b8a')+'</div></div><div class="wrap"><table><tr><th>Month</th><th class="num">Revenue</th><th class="num">Costs</th><th class="num">Cash</th><th class="num">Customers</th></tr>'+ms.map(function(m,i){var x=m.result||{};return '<tr><td>'+(i+1)+'</td><td class="num">'+money(x.revenue_gbp)+'</td><td class="num">'+money(x.costs_gbp)+'</td><td class="num">'+money(x.cash_gbp)+'</td><td class="num">'+e(x.customers==null?'–':x.customers)+'</td></tr>'}).join('')+'</table></div></div>';
+h+=ms.map(function(m,i){var x=m.result||{};return '<details'+(i===0?' open':'')+'><summary><b>Month '+(i+1)+'</b> · revenue '+money(x.revenue_gbp)+' · cash '+money(x.cash_gbp)+'</summary>'+s.team.map(function(p){var d=(m.decisions||{})[p.id];return '<p><b>'+e(p.name)+'</b> ('+e(p.title)+')'+(d?' · spends '+money(d.spend_gbp):'')+'<br>'+(d?e(d.decisions)+(d.expect?'<br><span class="sub">Expected: '+e(d.expect)+'</span>':''):'<span class="sub">No decision</span>')+'</p>'}).join('')+'<p class="box"><b>What happened:</b> '+e(x.story)+'</p></details>'}).join('')}
+else h+='<p class="sub">No months played yet.</p>';
+if(s.error)h+='<p class="sub">Error: '+e(s.error)+'</p>';
+document.getElementById('one').innerHTML=h;document.getElementById('one').scrollIntoView({behavior:'smooth'})})}
+api('/camp/sims/data').then(function(list){if(!list)return;document.getElementById('list').innerHTML=list.length?list.map(function(s){var r=s.result;return '<div class="box"><a href="#'+s.id+'" data-id="'+s.id+'"><b>Simulation #'+e(s.id)+'</b></a> · '+e(s.at.slice(0,10))+' · '+(r?'team <b>'+e(r.team_score)+'</b>/100':e(s.stage)+', month '+e(s.month)+' of 6')+'<br><span class="sub">'+e(s.team.map(function(m){return m.name+' ('+m.title+')'}).join(', '))+'</span>'+(r?'<br>'+e(r.summary):'')+'</div>'}).join(''):'<p class="sub">None yet: they start on Wednesdays.</p>';
+document.querySelectorAll('a[data-id]').forEach(function(a){a.onclick=function(){show(a.getAttribute('data-id'))}});var h=location.hash.replace('#','');if(/^\\d+$/.test(h))show(h);});`);
 }
