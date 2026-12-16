@@ -297,7 +297,7 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   marker's prompt; agreement shown. Weekly swap (cron Monday 06:00+ UTC, weeklySwap): in each class the lowest-rated active trainee with
   10+ days and 6+ marks is retired (status retired, KV camp_swaps). Team simulations (cron Wednesday 06:00+ UTC, startSims, D1 camp_sims):
   3 teams of 4 (MD + FD/FP&A + sales/BD + marketing/content/Amazon) run a business for 6 simulated months against a game master; results
-  count as format 'sim' weight 2 (mean of member and team score). Idea 1 (shadowing the live roles) was declined by Reece.
+  count as format 'sim' weight 1.5 (mean of member and team score; 16 Dec recalibrated to a realistic market and an achievable goal, scored vs what competent/excellent teams would do; the first three harsh sims count 0.5). Page /camp/sims (GET /camp/sims/data, /camp/sim/<id>/data). Idea 1 (shadowing the live roles) was declined by Reece.
   **One team (Reece, 15 Dec 14:46: "I don't think we should have separate ones for RBC and House as we are training all these up to be
   useful anywhere ... merge the House Almanac and RBC into them ... on Monday we shorten them all down to the 5 people each role is
   allowed")**: TRACKS = { team } with 20 roles (AREAS: Leadership md; Finance fd, fpa, monthend (Financial controller), compliance, deals;

@@ -488,7 +488,7 @@ async function planJobs(env, b, roster = {}) {
 const inline = { do: async (name, opts, fn) => (fn || opts)() };
 export async function runCampTick(env, step = inline) {
   const log = [];
-  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); return true; });
+  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); await simRecalibrate(env); return true; });
   // Empty seats (new roles, weekly swaps) are filled a few classes at a time.
   const seats = await step.do('fill seats', { retries: { limit: 1, delay: '1 minute' } }, async () => fillSeats(env, 6));
   if (seats.length) log.push(`new candidates: ${seats.join(', ')}`);
@@ -1260,7 +1260,7 @@ export async function weeklySwap(env) {
 // ---------- team simulations (weekly) ----------
 // Four candidates from different roles run a business together for six simulated months; a game master plays the market.
 const SIM_POOLS = { lead: [['team', 'md']], money: [['team', 'fd'], ['team', 'fpa']], sell: [['team', 'sales']], market: [['team', 'marketing'], ['team', 'content']] };
-const SIM_MONTHS = 6, SIM_WEIGHT = 2;
+const SIM_MONTHS = 6, SIM_WEIGHT = 1.5;
 const SIM_WAIT = { brief: 'briefing', decide: 'deciding', resolve: 'resolving', score: 'scoring' };
 export async function startSims(env, teams = 3) {
   const rows = (await league(env)).filter(s => ['active', 'live', 'interview'].includes(s.status) && !String(s.id).endsWith('-0'));
@@ -1289,9 +1289,12 @@ const simHistory = (st, team) => (st.months || []).map((m, i) => `MONTH ${i + 1}
 async function simRequests(env, sim) {
   const team = JSON.parse(sim.team_json || '[]'), st = JSON.parse(sim.state_json || '{}');
   const world = st.world ? `THE BUSINESS: ${st.world.business}\nMARKET: ${st.world.market}\nSTARTING CASH: £${st.world.cash_gbp}\nGOAL: ${st.world.goal}` : '';
-  const gm = `You are the game master of a business simulation at an agent training camp. Play the market honestly and harshly: realistic UK numbers, customers who are slow to buy, costs that bite, the occasional shock. Good, joined-up decisions should win over time; vague, uncoordinated or reckless ones should cost money. Never mention AI or training to the players.`;
+  // 16 Dec recalibration: the first three sims were played "harshly" against stretch goals the game master set itself, so teams that
+  // kept the business alive with sensible moves scored 27-30. The market is now realistic (neither generous nor punishing), the goal is
+  // one a strong team could hit, and the score compares the team with what a competent and an excellent team would achieve here.
+  const gm = `You are the game master of a business simulation at an agent training camp. Play the market realistically: real UK numbers, believable lags (customers and buyers take time), real costs, and the occasional shock, neither generous nor punishing. Decisions should matter: good, joined-up decisions should visibly beat vague, uncoordinated or reckless ones. Never mention AI or training to the players.`;
   if (sim.stage === 'brief') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: gm,
-    tools: [tool('submit_world', 'Set up the business.', { business: { type: 'string', description: 'What it sells, to whom, at what price, through which channels; max 600 characters' }, market: { type: 'string', description: 'Market facts, competitors, seasonality, costs; max 600 characters' }, cash_gbp: { type: 'number' }, goal: { type: 'string', description: 'What success looks like after six months, max 200 characters' } }, ['business', 'market', 'cash_gbp', 'goal'])],
+    tools: [tool('submit_world', 'Set up the business.', { business: { type: 'string', description: 'What it sells, to whom, at what price, through which channels; max 600 characters' }, market: { type: 'string', description: 'Market facts, competitors, seasonality, costs; max 600 characters' }, cash_gbp: { type: 'number' }, goal: { type: 'string', description: 'What success looks like after six months: a goal a strong team could realistically hit with good decisions (a stretch, not a fantasy), max 200 characters' } }, ['business', 'market', 'cash_gbp', 'goal'])],
     messages: [{ role: 'user', content: `Set up the business for this team. Setting: ${settingText(sim.setting, 'team')}. Starting cash £15,000-£50,000. Team: ${team.map(p => p.title).join(', ')}.${sim.setting === 'new' ? ' Pick a realistic new UK business Reece could start, run by AI agents.' : ''} Hand in with submit_world.` }] } }];
   if (sim.stage === 'decide') return team.map(p => ({ custom_id: `s${sim.id}-d-${p.id}`.slice(0, 64), params: { model: MODELS.research, max_tokens: 2500, output_config: { effort: 'low' },
     system: [{ type: 'text', text: `Business simulation at an agent training camp. You are ${p.name}, the ${p.title}, in a team of ${team.length}: ${team.map(x => `${x.name} (${x.title})`).join(', ')}. Your approach: ${p.approach}\n${world}`, cache_control: CC }],
@@ -1301,8 +1304,8 @@ async function simRequests(env, sim) {
     tools: [tool('submit_month', 'Resolve the month.', { story: { type: 'string', description: 'What happened and why, max 150 words' }, revenue_gbp: { type: 'number' }, costs_gbp: { type: 'number' }, cash_gbp: { type: 'number' }, customers: { type: 'number' } }, ['story', 'revenue_gbp', 'costs_gbp', 'cash_gbp', 'customers'])],
     messages: [{ role: 'user', content: `${simHistory(st, team)}\n\nTHIS MONTH (${sim.month + 1}), the team's decisions:\n${team.map(p => `${p.title} (${p.name}): ${cut(st.pending?.[p.id]?.decisions || '(no decision)', 900)} [spend £${st.pending?.[p.id]?.spend_gbp ?? 0}; expects: ${cut(st.pending?.[p.id]?.expect, 200)}]`).join('\n')}\nResolve the month with submit_month.` }] } }];
   if (sim.stage === 'score') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: `${gm}\n${world}`,
-    tools: [tool('submit_scores', 'Score the team.', { summary: { type: 'string', description: 'How the six months went, numbers first, max 300 characters' }, team_score: { type: 'number', description: '0-100 for the business result against the goal' }, members: { type: 'array', items: { type: 'object', required: ['id', 'score', 'feedback'], properties: { id: { type: 'string' }, score: { type: 'number', description: '0-100: their contribution and judgement' }, feedback: { type: 'string', description: 'Max 40 words' } } } } }, ['summary', 'team_score', 'members'])],
-    messages: [{ role: 'user', content: `${simHistory(st, team)}\n\nThe six months are over. Score the team and each member (ids: ${team.map(p => `${p.id} = ${p.title}`).join(', ')}). Credit good judgement and teamwork, not just luck. Hand in with submit_scores.` }] } }];
+    tools: [tool('submit_scores', 'Score the team.', { summary: { type: 'string', description: 'How the six months went, numbers first, max 300 characters' }, team_score: { type: 'number', description: '0-100: the business result compared with what teams could realistically achieve from this start in this market. 50 = what an average competent team would do; 70 = good; 85+ = excellent; under 30 = clearly worse than doing the obvious things well' }, members: { type: 'array', items: { type: 'object', required: ['id', 'score', 'feedback'], properties: { id: { type: 'string' }, score: { type: 'number', description: '0-100 on the same scale: the quality of their decisions and judgement in their role, and how well they worked with the team, not luck' }, feedback: { type: 'string', description: 'Max 40 words' } } } } }, ['summary', 'team_score', 'members'])],
+    messages: [{ role: 'user', content: `${simHistory(st, team)}\n\nThe six months are over. Score the team and each member (ids: ${team.map(p => `${p.id} = ${p.title}`).join(', ')}). Judge against what was realistically possible from this start in this market, not only against the goal: say in the summary what a strong team would have done differently. Credit good judgement and teamwork, not luck. Hand in with submit_scores.` }] } }];
   return [];
 }
 export async function ingestSims(env, batchId, url) {
@@ -1663,4 +1666,16 @@ if(s.error)h+='<p class="sub">Error: '+e(s.error)+'</p>';
 document.getElementById('one').innerHTML=h;document.getElementById('one').scrollIntoView({behavior:'smooth'})})}
 api('/camp/sims/data').then(function(list){if(!list)return;document.getElementById('list').innerHTML=list.length?list.map(function(s){var r=s.result;return '<div class="box"><a href="#'+s.id+'" data-id="'+s.id+'"><b>Simulation #'+e(s.id)+'</b></a> · '+e(s.at.slice(0,10))+' · '+(r?'team <b>'+e(r.team_score)+'</b>/100':e(s.stage)+', month '+e(s.month)+' of 6')+'<br><span class="sub">'+e(s.team.map(function(m){return m.name+' ('+m.title+')'}).join(', '))+'</span>'+(r?'<br>'+e(r.summary):'')+'</div>'}).join(''):'<p class="sub">None yet: they start on Wednesdays.</p>';
 document.querySelectorAll('a[data-id]').forEach(function(a){a.onclick=function(){show(a.getAttribute('data-id'))}});var h=location.hash.replace('#','');if(/^\\d+$/.test(h))show(h);});`);
+}
+
+// One-off (16 Dec): marks from the first three simulations (harsh market, self-set stretch goals) count for 0.5 instead of 2.
+export async function simRecalibrate(env) {
+  if ((await kvGet(env, 'camp_sim_recal')) === '1') return false;
+  const ids = (await env.DB.prepare(`SELECT DISTINCT student_id FROM camp_results WHERE format = 'sim' AND weight = 2`).all()).results.map(r => r.student_id);
+  const stmts = [env.DB.prepare(`UPDATE camp_results SET weight = 0.5 WHERE format = 'sim' AND weight = 2`)];
+  for (const id of ids) stmts.push(env.DB.prepare(`UPDATE camp_students SET avg_score = (SELECT round(sum(score * weight) / sum(weight), 1) FROM (SELECT score, coalesce(weight, 1) weight FROM camp_results WHERE student_id = ? ORDER BY id DESC LIMIT 15)) WHERE id = ?`).bind(id, id));
+  await env.DB.batch(stmts);
+  await kvSet(env, 'camp_sim_recal', '1');
+  await logEvent(env, null, 'camp_sim_recal', { students: ids.length });
+  return true;
 }
