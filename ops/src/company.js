@@ -26,6 +26,7 @@ import { sendMail } from './mail.js';
 import { KB } from './kb.js';
 import { startOrderWorkflow } from './orders.js';
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
+import { FOLLOWUPS_PER_DAY } from './outreach.js';
 
 export const BUDGET_GBP = 2000;           // Reece's investment, all-in (9 Nov 2026)
 export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the Claude Console (every API call fails above it)
@@ -53,10 +54,11 @@ export async function scorecard(env) {
   // Sales: estate-agent email
   // A weekday counts as covered when agency emails (first emails or follow-ups) actually went out that day.
   const daily = await all(`SELECT substr(at, 1, 10) AS day, sum(CASE WHEN ${FIRST_SQL} THEN 1 ELSE 0 END) AS first, sum(CASE WHEN ${FOLLOW_SQL} THEN 1 ELSE 0 END) AS follow
-    FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ? GROUP BY day ORDER BY day`, s7);
+    FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ? GROUP BY day ORDER BY day`, s7.slice(0, 10)); // whole days: a window starting mid-morning used to drop that day's 10:00 emails
   const ranOn = new Set(daily.filter(d => (d.first || 0) + (d.follow || 0) > 0).map(d => d.day));
-  let weekdays = 0, missed = 0;
-  for (let i = 1; i <= 7; i++) { const d = new Date(Date.now() - i * 86400e3); if (d.getUTCDay() % 6 === 0) continue; weekdays++; if (!ranOn.has(d.toISOString().slice(0, 10))) missed++; }
+  const firstOn = new Set(daily.filter(d => (d.first || 0) > 0).map(d => d.day));
+  let weekdays = 0, missed = 0, missedFirst = 0;
+  for (let i = 1; i <= 7; i++) { const d = new Date(Date.now() - i * 86400e3); if (d.getUTCDay() % 6 === 0) continue; weekdays++; if (!ranOn.has(d.toISOString().slice(0, 10))) missed++; if (!firstOn.has(d.toISOString().slice(0, 10))) missedFirst++; }
   const sent = await one(`SELECT sum(CASE WHEN ${FIRST_SQL} THEN 1 ELSE 0 END) AS first, sum(CASE WHEN ${FOLLOW_SQL} THEN 1 ELSE 0 END) AS follow
     FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ?`, s7);
   const pros = Object.fromEntries((await all(`SELECT status, count(*) n FROM prospects GROUP BY status`)).map(r => [r.status, r.n]));
@@ -66,8 +68,11 @@ export async function scorecard(env) {
   const positiveIntents = ['interested', 'office_print_yes', 'sample_with_details', 'free_print_request', 'question', 'enquiry'];
   const samples = await one(`SELECT count(*) n FROM orders WHERE source = 'agent-sample'`);
 
-  // Orders and revenue
-  const paidWhere = `source NOT IN ('agent-preview', 'test', 'agent-sample', 'partner-proof') AND status NOT IN ('cancelled', 'refunded') AND coalesce(amount_pence, 0) > 0`;
+  const recheck7 = await one(`SELECT sum(json_extract(detail, '$.checked')) checked, sum(json_extract(detail, '$.verified')) confirmed, sum(json_extract(detail, '$.not_on_site')) not_on_site,
+    sum(json_extract(detail, '$.unreachable')) unreachable FROM events WHERE kind = 'prospects_rechecked' AND at >= ?`, s7);
+
+  // Orders and revenue. Office samples count only when paid for (framed for £30, action #46): the free ones have amount 0.
+  const paidWhere = `source NOT IN ('agent-preview', 'test', 'partner-proof') AND status NOT IN ('cancelled', 'refunded') AND coalesce(amount_pence, 0) > 0`;
   const rev = await one(`SELECT count(*) n, round(coalesce(sum(amount_pence), 0) / 100.0, 2) gbp FROM orders WHERE ${paidWhere}`);
   const rev30 = await one(`SELECT count(*) n, round(coalesce(sum(amount_pence), 0) / 100.0, 2) gbp FROM orders WHERE ${paidWhere} AND created_at >= ?`, s30);
   const bySource30 = await all(`SELECT source, count(*) n FROM orders WHERE ${paidWhere} AND created_at >= ? GROUP BY source`, s30);
@@ -105,6 +110,8 @@ export async function scorecard(env) {
   const attention = await one(`SELECT count(*) n FROM orders WHERE status = 'needs_attention'`);
   const escal7 = await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') = ? AND json_extract(detail, '$.subject') LIKE 'ACTION NEEDED%' AND at >= ?`, BRAND.from, s7);
   const agentErr7 = await one(`SELECT count(*) n FROM events WHERE kind = 'agent_error' AND at >= ?`, s7);
+  const agentErr2 = await one(`SELECT count(*) n FROM events WHERE kind = 'agent_error' AND at >= ?`, iso(2));
+  const agentErrLast = await one(`SELECT max(at) at FROM events WHERE kind = 'agent_error'`);
   const errors7 = await one(`SELECT count(*) n FROM events WHERE kind LIKE '%error%' AND kind != 'agent_error' AND at >= ?`, s7);
   const qaFail7 = await one(`SELECT count(*) n FROM events WHERE kind = 'qa' AND (detail LIKE '%"ok":false%' OR detail LIKE '%unavailable%') AND at >= ?`, s7);
   const alertsOpen = await one(`SELECT count(*) n, sum(CASE WHEN at < ? THEN 1 ELSE 0 END) old, sum(CASE WHEN kind = 'customer' THEN 1 ELSE 0 END) customers FROM company_alerts WHERE status = 'open'`, iso(1));
@@ -120,18 +127,19 @@ export async function scorecard(env) {
   return {
     at: new Date().toISOString(),
     sales: {
-      first_emails_7d: sent.first || 0, follow_ups_7d: sent.follow || 0, weekdays_without_outreach_7d: missed, weekdays_7d: weekdays, emails_by_day_7d: daily,
+      first_emails_7d: sent.first || 0, follow_ups_7d: sent.follow || 0, weekdays_without_outreach_7d: missed, weekdays_without_first_emails_7d: missedFirst, follow_ups_max_per_day: FOLLOWUPS_PER_DAY, weekdays_7d: weekdays, emails_by_day_7d: daily,
       outreach_paused: await outreachPaused(env), per_day_setting: await outreachPerDayOverride(env),
       agencies_emailed_total: emailed, agencies_engaged_total: engaged, positive_per_100_total: emailed ? r2(100 * engaged / emailed) : null,
       positive_replies_7d: replies7.filter(r => positiveIntents.includes(r.intent)).reduce((t, r) => t + r.n, 0),
       no_thanks_7d: replies7.filter(r => ['not_interested', 'unsubscribe'].includes(r.intent)).reduce((t, r) => t + r.n, 0),
-      samples_total: samples.n || 0, paying_agencies: payingAgencies, unverified_found: pros.unverified || 0,
+      samples_total: samples.n || 0, paying_agencies: payingAgencies, unverified_found: pros.unverified || 0, ready_to_email: pros.new || 0, // unverified are never emailed until their address is confirmed on their own site
+      address_checks_7d: recheck7,
       email_test: await emailTestResults(env).catch(() => null),
     },
     marketing: { google_ads: ads, etsy_views_7d: etsyViews7, etsy_favourites_7d: etsyFavs7, etsy_orders_30d: etsyOrders30.n || 0, etsy_listings: etsyNow.length,
-      etsy_ads_note: 'Etsy Ads spend and clicks are only visible in Shop Manager (browser); budget US$10/day to 31 Dec' },
+      etsy_ads_note: 'Etsy Ads were paused in Shop Manager on 14 Dec (action 7: US$57.90 in 30 days, 62 clicks, 1 refunded order). Spend to 13 Dec is in the ledger. Its screens can only be read in a browser' },
     website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0, web_orders_7d: webPaid7.n || 0, top_pages_7d: topPages },
-    ops: { stuck_over_3h: stuck.n || 0, needs_attention: attention.n || 0, escalations_to_reece_7d: escal7.n || 0, agent_errors_7d: agentErr7.n || 0,
+    ops: { stuck_over_3h: stuck.n || 0, needs_attention: attention.n || 0, escalations_to_reece_7d: escal7.n || 0, agent_errors_7d: agentErr7.n || 0, agent_errors_2d: agentErr2.n || 0, last_agent_error_at: agentErrLast.at || null,
       other_errors_7d: errors7.n || 0, proof_check_failures_7d: qaFail7.n || 0,
       alerts_open: alertsOpen.n || 0, alerts_open_over_24h: alertsOpen.old || 0, customers_waiting: alertsOpen.customers || 0 },
     finance: {
@@ -534,6 +542,8 @@ Standing rules: cold outreach goes to estate agents only (no press, bloggers, la
 Business facts:
 ${KB}`;
 
+const ledgerLines = async (env) => (await env.DB.prepare(`SELECT date, type, supplier, description AS item, amount_gbp AS gbp FROM ledger ORDER BY date DESC, line DESC LIMIT 45`).all()).results
+  .map(l => ({ ...l, item: String(l.item || '').slice(0, 130) }));
 const lastReports = async (env, roles) => Object.fromEntries(await Promise.all(roles.map(async r => [r, JSON.parse(await kvGet(env, `report_${r}`) || 'null')])));
 const ownTargets = (graded, role) => graded.filter(t => t.owner === role);
 
@@ -620,7 +630,8 @@ ${finish}` });
       system: `You are the ${TITLES.fd}. ${RULES}`,
       prompt: `${head}
 Finance numbers: ${JSON.stringify(card.finance)}
-Cost drivers: agency outreach about $0.50 of Claude credit per new agency; orders about $0.30 each; the team's daily checks about $0.60 a day. Google Ads is capped at £${ADS_CAP_GBP} in total to 23 Dec; Etsy Ads is US$10/day to 31 Dec (about £8/day at most). Free unframed agency samples £21.66 each (6 left). Claude credit tops itself up by $60 when low (auto-reload), so the limit that matters is the $200 Claude monthly spend limit: above it every call fails, including customer orders, until the 1st.
+Cost drivers: agency outreach about $0.50 of Claude credit per new agency; orders about $0.30 each; the team's daily checks about $0.60 a day. Google Ads is capped at £${ADS_CAP_GBP} in total to 23 Dec; Etsy Ads have been paused since 14 Dec. Follow-ups are templates: no Claude cost, and at most ${FOLLOWUPS_PER_DAY} a day. Free unframed agency samples £21.66 each (6 left). Claude credit tops itself up by $60 when low (auto-reload), so the limit that matters is the $200 Claude monthly spend limit: above it every call fails, including customer orders, until the 1st.
+The ledger, line by line (business/ledger.csv, newest first; type cost, commitment or refund): ${JSON.stringify(await ledgerLines(env)).slice(0, 9000)}
 Sales so far: ${JSON.stringify({ paid_orders: card.finance.paid_orders, revenue_gbp: card.finance.revenue_gbp, agencies_engaged: card.sales.agencies_engaged_total, paying_agencies: card.sales.paying_agencies })}
 Engaged agencies by ref (same refs as Sales uses): ${JSON.stringify((await engagedAgencies(env).catch(() => [])).map(({ agency, town, notes, ...rest }) => rest)).slice(0, 4000)}
 ${common}
@@ -749,7 +760,7 @@ unframed, then £65 with AGENCY10 (always paid up front). Stripe takes about 1.5
 uses about $0.30 of Claude credit; each new estate agency emailed about $0.50 (finding it, researching its street, making its office print).
 Fixed costs: Cloudflare about £4 a month, domain £4 a year. Claude credit tops itself up ($60 each time) up to the $200 monthly limit.
 Google Ads: one Search campaign capped at £280 in total to 23 Dec, then off in January unless it has made a sale (agreed stop rule).
-Etsy: 9 listings; Etsy Ads US$10 a day to 31 Dec. Free unframed office samples for agencies £21.66 each (6 left of 9).
+Etsy: 9 listings; Etsy Ads paused since 14 Dec. Free unframed office samples for agencies £21.66 each (6 left of 9).
 Investment: £2,000 all-in from Reece (9 Nov 2026); his stated ambition is to grow towards £1m a year. Christmas posting closed 9 Dec.`;
 
 export async function runInvestorPlan(env) {

@@ -21,8 +21,10 @@
   document.addEventListener('click', function (e) {
     try {
       var a = e.target && e.target.closest && e.target.closest('a[href]'); if (!a) return;
-      var t = target(a.href); if (!t || !navigator.sendBeacon) return;
-      navigator.sendBeacon('https://housealmanac-ops.reeceegan02.workers.dev/hit', 'click:' + location.pathname + '>' + t);
+      if (!navigator.sendBeacon) return;
+      // Where the link goes (stripe-framed, gift, order-digital...), and for named buttons (data-hit) which button it was.
+      var names = [target(a.href), a.getAttribute('data-hit')];
+      for (var i = 0; i < 2; i++) if (names[i]) navigator.sendBeacon('https://housealmanac-ops.reeceegan02.workers.dev/hit', 'click:' + location.pathname + '>' + names[i]);
     } catch (x) {}
   }, true);
   var AW = 'AW-18582430154';

@@ -6,7 +6,11 @@ import { sendMail } from './mail.js';
 import { outreachPaused } from './controls.js';
 
 // Press / gift-guide / blogger / partner pitches: off (Reece, 23 Nov 2026: no emailing law firms and the like; outreach is for estate agents).
-const PITCHES_ON = false;
+export const PITCHES_ON = false;
+
+// Cold email goes to estate agents only (the outreach engine, outreach.js). Anything else queued here is refused and logged once
+// (17 Dec 2026, action #34): 32 press, blogger and partner pitches went out 13-23 Nov, before the rule.
+export const coldEmailAllowed = (kind) => PITCHES_ON || kind === 'agent';
 
 const ukHour = () => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/London' }).format(new Date()));
 
@@ -22,6 +26,7 @@ export async function sendOutbox(env) {
     if (!it.id || !it.to || !it.subject || !it.text) continue;
     if (it.not_before && it.not_before > today) continue;
     if (await kvGet(env, 'outbox_sent_' + it.id)) continue;
+    if (!coldEmailAllowed(it.kind)) { await kvSet(env, 'outbox_sent_' + it.id, 'blocked'); await logEvent(env, null, 'outbox_blocked', { id: it.id, kind: it.kind || 'other' }); continue; }
     const to = String(it.to).trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(to)) continue;
     const blocked = await env.DB.prepare(`SELECT 1 FROM prospects WHERE email = ? AND status IN ('opted_out','bounced')`).bind(to).first()
@@ -39,7 +44,8 @@ export async function sendOutbox(env) {
   }
   // Then pitches the growth agent queued in D1. Off since 23 Nov 2026 (Reece: focus on estate agents only).
   if (!PITCHES_ON) {
-    await env.DB.prepare(`UPDATE outbox_queue SET status = 'cancelled' WHERE status = 'queued'`).run().catch(() => {});
+    const c = await env.DB.prepare(`UPDATE outbox_queue SET status = 'cancelled' WHERE status = 'queued'`).run().catch(() => null);
+    if (c?.meta?.changes) await logEvent(env, null, 'outbox_blocked', { cancelled: c.meta.changes });
     return { sent, pitches: 'off' };
   }
   const { results: queued } = await env.DB.prepare(`SELECT * FROM outbox_queue WHERE status = 'queued' ORDER BY created_at LIMIT 10`).all();

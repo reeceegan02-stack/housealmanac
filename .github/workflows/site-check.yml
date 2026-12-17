@@ -1,0 +1,46 @@
+# Opens the live website on a phone and a desktop screen, clicks every buy button and reports where each goes and what it would
+# count (code sessions can't reach the site themselves). Counting requests are caught, so real visitor numbers aren't touched;
+# one test click on the made-up page /live-check is sent to prove the counter records it (see website.buy_clicks_7d in status.json).
+name: Live site check
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check
+        run: |
+          mkdir t && cd t && npm init -y >/dev/null && npm i playwright@1.55.0 >/dev/null 2>&1 && npx playwright install --with-deps chromium >/dev/null 2>&1
+          cat > c.js <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const b = await chromium.launch(); let bad = 0;
+            for (const [n, vp] of [['desktop', { width: 1280, height: 860 }], ['phone', { width: 390, height: 844 }]]) {
+              for (const p of ['/', '/gift', '/agents', '/order?f=digital#digital']) {
+                const c = await b.newContext({ viewport: vp }), pg = await c.newPage(), errs = [], hits = [];
+                pg.on('pageerror', e => errs.push(e.message));
+                await pg.route('**/hit', r => { hits.push(r.request().postData()); r.fulfill({ status: 204 }); });
+                await pg.route('**/*googletagmanager*/**', r => r.abort());
+                const r = await pg.goto('https://housealmanac.co.uk' + p, { waitUntil: 'load' }); await pg.waitForTimeout(1500);
+                console.log(`\n== ${n} ${p} ${r.status()} errors: ${errs.join(' | ') || 'none'}`);
+                if (errs.length || r.status() !== 200) bad++;
+                if (p.startsWith('/order')) { const f = await pg.evaluate(() => document.querySelector('input[name=format]:checked')?.value); console.log('format chosen:', f); if (f !== 'digital') bad++; }
+                await pg.evaluate(() => addEventListener('click', e => e.preventDefault()));
+                const links = await pg.$$eval('a[data-hit], a[href*="buy.stripe.com"]', l => l.map((a, i) => { a.dataset.n = i; return { name: a.dataset.hit || '', href: a.href }; }));
+                for (let i = 0; i < links.length; i++) {
+                  hits.length = 0; await pg.evaluate(i => document.querySelector(`a[data-n="${i}"]`).click(), i); await pg.waitForTimeout(150);
+                  console.log(links[i].name || '(no name)', '->', links[i].href, '| counted:', hits.join(', ') || 'NOTHING'); if (!hits.length) bad++;
+                  if (n === 'desktop' && links[i].href.startsWith('http')) { const s = (await c.request.get(links[i].href)).status(); if (s >= 400) { console.log('  BROKEN', s); bad++; } }
+                }
+                await c.close();
+              }
+            }
+            await b.close(); console.log(`\nproblems: ${bad}`); process.exit(bad ? 1 : 0);
+          })();
+          JS
+          node c.js
+      - name: One test click to the counter
+        if: always()
+        run: curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'origin: https://housealmanac.co.uk' -A 'HouseAlmanac site check' --data 'click:/live-check>test' https://housealmanac-ops.reeceegan02.workers.dev/hit

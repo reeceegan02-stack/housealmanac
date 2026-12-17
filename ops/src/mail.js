@@ -19,7 +19,7 @@ export async function sendMail(env, { to, subject, text, html, attachments, inli
     replyTo: BRAND.from,
     subject,
     text: inlineImage?.url ? `${text}\n\n(If the picture doesn't show, view it here: ${inlineImage.url})` : text,
-    html: html || textToHtml(text) + (inlineImage ? `<p style="margin:18px 0 6px"><img src="cid:print" alt="${esc(inlineImage.filename)}" width="460" style="max-width:100%;height:auto;border:1px solid #ddd2bf"></p>${inlineImage.url ? `<p style="font-family:Arial,sans-serif;font-size:13px;color:#62584c">Can't see the picture? <a href="${esc(inlineImage.url)}" style="color:#9c3f2a">View it here</a>.</p>` : ''}` : ''),
+    html: html || textToHtml(text, { gifts: !/^Reece Egan-Sheath/.test(fromName) }) + (inlineImage ? `<p style="margin:18px 0 6px"><img src="cid:print" alt="${esc(inlineImage.filename)}" width="460" style="max-width:100%;height:auto;border:1px solid #ddd2bf"></p>${inlineImage.url ? `<p style="font-family:Arial,sans-serif;font-size:13px;color:#62584c">Can't see the picture? <a href="${esc(inlineImage.url)}" style="color:#9c3f2a">View it here</a>.</p>` : ''}` : ''),
   };
   if (bcc && to !== BRAND.from) msg.bcc = BRAND.from; // keep a copy in the inbox
   // Attachments go to the Email Service as raw bytes: base64 strings arrived as empty files (found 10 Nov 2026).
@@ -40,9 +40,10 @@ const paraHtml = (p, style = 'margin:0 0 14px') => `<p style="${style}">${esc(p)
 // HTML part; the plain-text part keeps the simple version. Anything after it (e.g. the opt-out line) is set small.
 const SIG_RE = /\n\n((?:Best wishes|Kind regards|Many thanks|Thanks|Best|Cheers|Warm regards|Regards),?)[ \t]*\n(Reece[^\n]*)((?:\n(?:House Almanac|hello@|(?:https?:\/\/)?(?:www\.)?housealmanac\.co\.uk)[^\n]*)*)(?=\n\n|\s*$)/i;
 
-export function signatureHtml(signoff = 'Best wishes,', nameLine = 'Reece', when = new Date()) {
+// gifts: false for estate agents (their emails come from "Reece Egan-Sheath | House Almanac"): no Christmas or voucher line under the signature.
+export function signatureHtml(signoff = 'Best wishes,', nameLine = 'Reece', when = new Date(), gifts = true) {
   const name = nameLine.replace(/[,|].*$/, '').trim() || 'Reece';
-  const xmas = when < new Date('2026-12-25T00:00:00Z')
+  const xmas = gifts && when < new Date('2026-12-25T00:00:00Z')
     ? `<div style="margin-top:6px;font:12px/1.4 Arial,Helvetica,sans-serif;color:#9c3f2a">${when < new Date('2026-12-10T00:00:00Z') ? 'Christmas: order by 9 December, or ' : 'Too late for Christmas delivery? '}<a href="https://housealmanac.co.uk/gift" style="color:#9c3f2a">give a gift voucher</a></div>` : '';
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 10px;border-collapse:collapse">
 <tr><td style="padding:0 0 14px;font:15px/1.55 Arial,Helvetica,sans-serif;color:#2a241e">${esc(signoff)}<br>${esc(name)}</td></tr>
@@ -56,11 +57,11 @@ export function signatureHtml(signoff = 'Best wishes,', nameLine = 'Reece', when
 ${xmas}</td></tr></table></td></tr></table>`;
 }
 
-export function textToHtml(text) {
+export function textToHtml(text, { gifts = true } = {}) {
   let t = String(text), sig = '', after = '';
   const m = t.match(SIG_RE);
   if (m) {
-    sig = signatureHtml(m[1], m[2]);
+    sig = signatureHtml(m[1], m[2], new Date(), gifts);
     after = t.slice(m.index + m[0].length).trim();
     t = t.slice(0, m.index);
   }

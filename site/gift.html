@@ -29,7 +29,7 @@ nav a{color:var(--ink);text-decoration:none;margin-left:22px;font-size:15px}
 h1,h2,h3{font-family:Lora,serif;line-height:1.15;margin:0 0 .4em}
 h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(26px,3.2vw,36px)}h3{font-size:21px}
 .eyebrow{font-size:13px;letter-spacing:.24em;text-transform:uppercase;color:var(--brick);font-weight:600;margin-bottom:12px}
-.hero{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center;padding:56px 0 64px}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center;padding-top:56px;padding-bottom:64px}
 .lead{font-size:19px;color:var(--soft);max-width:34em}
 .ctas{display:flex;gap:12px;flex-wrap:wrap;margin:26px 0 14px}
 .note{font-size:14px;color:var(--soft)}
@@ -41,14 +41,16 @@ section{padding:60px 0;border-top:1px solid var(--rule)}
 .price{display:flex;flex-direction:column;gap:10px}.price .amt{font:700 40px Lora,serif}.price.feature{border:2px solid var(--brick)}
 .tag{display:inline-block;background:var(--brick);color:#fff;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:3px 10px;border-radius:999px;align-self:flex-start}
 .dark{background:var(--ink);color:#f6f1e7;border-radius:14px;padding:22px 26px;display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;margin-top:28px}
-.dark b{font-family:Lora,serif;font-size:22px}
+.dark b{font-family:Lora,serif;font-size:22px}.dark a:not(.btn){color:#f6f1e7}.dark .ctas{margin:0}.dark .btn.ghost{color:#f6f1e7;border-color:#f6f1e7}
+.xbar{background:var(--brick);color:#fff;text-align:center;font-size:14.5px;padding:8px 16px;line-height:1.4}
 details{border-bottom:1px solid var(--rule);padding:14px 0}summary{cursor:pointer;font-weight:600}details p{color:var(--soft);margin:.6em 0 0}
 footer{padding:40px 0 60px;border-top:1px solid var(--rule);font-size:14px;color:var(--soft)}
 footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}footer a{color:var(--soft);margin-right:16px}
-@media (max-width:820px){.hero,.grid3,.grid2{grid-template-columns:1fr}nav a:not(.btn){display:none}.voucher{transform:none}.ctas .btn{flex:1 1 100%}}
+@media (max-width:820px){.hero{padding-top:32px;gap:36px}.hero,.grid3,.grid2{grid-template-columns:1fr}nav a:not(.btn){display:none}.voucher{transform:none}.ctas .btn{flex:1 1 100%}}
 </style>
 <script src="/ads.js" async></script></head>
 <body>
+<div class="xbar xm">Still time for Christmas: an instant gift voucher, emailed to you in minutes, printable at home.</div>
 <header><div class="wrap"><a class="logo" href="/">House Almanac</a><nav><a href="/#how">How it works</a><a href="/#prices">Prices</a><a href="/redeem">Redeem a voucher</a><a class="btn" href="#buy">Buy a voucher</a></nav></div></header>
 
 <main>
@@ -58,10 +60,14 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
     <h1>Give the story of their home.</h1>
     <p class="lead">Don't know their address, or leaving it late? A House Almanac gift voucher arrives in your inbox within minutes as a printable PDF. They redeem it with their address, approve a proof, and we deliver their print free in the UK.</p>
     <div class="ctas"><a class="btn" href="https://buy.stripe.com/28EcN74IxdtKebS2GD2wU03">Framed print voucher — £89</a><a class="btn ghost" href="https://buy.stripe.com/6oUdRb0shfBSffW1Cz2wU04">Unframed — £39</a></div>
-    <div class="note">Emailed instantly · Valid for 12 months · Buy it right up to Christmas Day</div>
+    <div class="note">Emailed instantly · Valid for 12 months<span class="xm"> · Buy it right up to Christmas Day</span></div>
   </div>
   <div><img class="voucher" src="/voucher.webp" width="1588" height="1118" alt="A House Almanac gift voucher: 'The story of your home', for Sam & Alex from Mum and Dad, with a voucher code and a picture of a framed sample print"></div>
 </div>
+
+<div class="wrap xm" style="padding-bottom:56px"><div class="dark" style="margin-top:0"><div style="flex:1 1 340px"><b>Still time for Christmas</b><br>Buy a voucher up to and including Christmas Day. It arrives by email in minutes as a PDF to print at home or forward, and it's valid for 12 months. They redeem it at <a href="/redeem">housealmanac.co.uk/redeem</a>, check a proof, and we post their print free. Want the print itself to give? The <a href="/order?f=digital#digital" data-hit="gift-digital">£19 digital file</a> is usually emailed within a few hours.</div>
+<div class="ctas"><a class="btn" href="https://buy.stripe.com/28EcN74IxdtKebS2GD2wU03" data-hit="gift-xmas-framed">Framed voucher £89</a><a class="btn ghost" href="https://buy.stripe.com/6oUdRb0shfBSffW1Cz2wU04" data-hit="gift-xmas-unframed">Unframed voucher £39</a></div></div></div>
+<script>try{if(new Date()>new Date("2026-12-26T00:00:00Z"))[].forEach.call(document.querySelectorAll(".xm"),function(x){x.remove()})}catch(e){}</script>
 
 <section id="how"><div class="wrap">
   <div class="eyebrow">How it works</div>
@@ -71,7 +77,6 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
     <div class="card"><div class="num">2</div><h3>They redeem it</h3><p>At housealmanac.co.uk/redeem they enter the code and their address. We research their home and email them a proof within 2 working days.</p></div>
     <div class="card"><div class="num">3</div><h3>Printed and delivered</h3><p>Once they approve the proof (and choose a frame colour), it's printed and delivered free in 3–5 working days.</p></div>
   </div>
-  <div class="dark"><div><b>Christmas</b><br>Order a print by 9 December for delivery before Christmas. After that, a voucher is the last-minute gift that still feels personal: it arrives in minutes, even on Christmas Eve. Or <a href="/order?f=digital" style="color:#f6f1e7">order the digital file</a> (from £19), emailed within hours, ready to print.</div><a class="btn" href="#buy">Buy a voucher</a></div>
 </div></section>
 
 <section id="buy"><div class="wrap">
@@ -88,6 +93,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
 <section id="faq"><div class="wrap" style="max-width:820px">
   <div class="eyebrow">Questions</div>
   <h2>Gift voucher questions</h2>
+  <details><summary>How do they get their print?</summary><p>They go to <a href="/redeem">housealmanac.co.uk/redeem</a> and enter the code on the voucher and the address of their home. We research it and email them a proof within 2 working days. Once they approve it, we print it and deliver it free, usually in 3–5 working days. There's nothing more to pay.</p></details>
   <details><summary>How long is a voucher valid?</summary><p>12 months from the day you buy it. The date is printed on the voucher.</p></details>
   <details><summary>Can they choose the style and frame?</summary><p>Yes. They pick one of four styles (Heritage, Modern, Midnight or Sage) when they redeem, and for a framed print they can choose black, white or natural wood when they approve their proof.</p></details>
   <details><summary>Can it be for a house they haven't moved into yet?</summary><p>Yes. Any address in England and Wales works, so they can redeem it before or after moving day.</p></details>

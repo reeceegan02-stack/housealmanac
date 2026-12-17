@@ -3,9 +3,9 @@
 // be used to run up costs. A GitHub Action copies it into the "Ops status" issue, where the agents read it.
 import { kvGet, kvSet, CODE_VERSION } from './util.js';
 import { systemsCheck } from './check.js';
-import { samplesStatus } from './outreach.js';
+import { samplesStatus, AREAS } from './outreach.js';
 import { adsSummary } from './ads.js';
-import { emailTestResults } from './variants.js';
+import { emailTestResults, FIRST_SQL, FOLLOW_SQL, POSITIVE } from './variants.js';
 import { companySnapshot } from './company.js';
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
@@ -22,6 +22,21 @@ export function scrubOrder(s, order, n = 220) {
   }
   return scrub(t, n);
 }
+
+// The snapshot is public, and the team's reports and actions are free text: take out agency names an agent wrote by mistake
+// (17 Dec 2026). Multi-word names are matched for every agency on the list, single words only for the engaged ones, so
+// ordinary words survive. The camp section is left alone (its candidates and cases aren't our agencies).
+export function agencyNameRe(rows) {
+  const names = new Set();
+  for (const r of rows || []) {
+    const n = String(r.agency || '').trim();
+    if (n.length < 5 || (!/\s/.test(n) && !r.engaged)) continue;
+    names.add(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s*&\s*|\s+and\s+/gi, '\\s*(?:&|and)\\s*').replace(/ /g, '\\s+'));
+  }
+  return names.size ? new RegExp(`(?<![\\w])(?:${[...names].sort((a, b) => b.length - a.length).join('|')})(?![\\w])`, 'gi') : null;
+}
+export const redactDeep = (x, re) => !re ? x : typeof x === 'string' ? x.replace(re, '[agency]') : Array.isArray(x) ? x.map(v => redactDeep(v, re))
+  : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, redactDeep(v, re)])) : x;
 
 // Why the order's latest workflow run failed (Cloudflare Workflows keeps the error on the instance).
 export async function lastWorkflowError(env, order) {
@@ -63,7 +78,13 @@ export async function buildStatus(env) {
     }),
     outreach: {
       prospects_by_status: await q(`SELECT status, count(*) n FROM prospects GROUP BY status`),
-      days: (await q(`SELECT at, detail FROM events WHERE kind = 'outreach_day' ORDER BY id DESC LIMIT 7`)).map(e => ({ at: e.at, detail: scrub(e.detail, 300) })),
+      days: (await q(`SELECT at, detail FROM events WHERE kind = 'outreach_day' ORDER BY id DESC LIMIT 10`)).map(e => ({ at: e.at, detail: scrub(e.detail, 300) })),
+      emails_by_day: await q(`SELECT substr(at, 1, 10) day, sum(CASE WHEN ${FIRST_SQL} THEN 1 ELSE 0 END) first, sum(CASE WHEN ${FOLLOW_SQL} THEN 1 ELSE 0 END) follow_ups
+        FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') NOT LIKE '%housealmanac.co.uk%' AND at >= ? GROUP BY day ORDER BY day`, new Date(Date.now() - 14 * 86400e3).toISOString().slice(0, 10)),
+      zero_days: (await q(`SELECT detail FROM events WHERE kind = 'outreach_zero_day' AND at >= ? ORDER BY id DESC LIMIT 5`, since30)).map(e => scrub(e.detail, 200)),
+      address_checks: (await q(`SELECT at, detail FROM events WHERE kind = 'prospects_rechecked' ORDER BY id DESC LIMIT 5`)).map(e => ({ at: e.at, detail: scrub(e.detail, 200) })),
+      areas: { used: Number(await kvGet(env, 'outreach_area_idx') || 0), total: AREAS.length,
+        last: (await q(`SELECT at, json_extract(detail, '$.found') found, json_extract(detail, '$.added') added, json_extract(detail, '$.rejected') rejected FROM events WHERE kind = 'prospects_found' ORDER BY id DESC LIMIT 8`)) },
       agent_replies_7d: await q(`SELECT json_extract(detail, '$.intent') intent, count(*) n FROM events WHERE kind = 'agent_mail' AND at >= ? GROUP BY intent`, since7),
       bounces_7d: (await one(`SELECT count(*) n FROM events WHERE kind = 'bounce' AND at >= ?`, since7)).n,
       emails_sent_7d: (await one(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ?`, since7)).n,
@@ -78,13 +99,17 @@ export async function buildStatus(env) {
     camp: await import('./camp.js').then(c => c.campSnapshot(env)).catch(e => ({ error: e.message })), // the agent training camp (no names of people: candidate names are fictional)
     company: await companySnapshot(env).catch(e => ({ error: e.message })), // the team: targets vs actuals, reports, open actions (scrubbed); R&D and browser jobs are owner rd/browser
     improvement: JSON.parse(await kvGet(env, 'improve_report') || 'null'), // weekly review (already scrubbed); the Monday code session works from it
+    website: { views_7d: await q(`SELECT path, sum(n) n FROM page_views WHERE day >= ? GROUP BY path ORDER BY n DESC LIMIT 12`, since7.slice(0, 10)),
+      buy_clicks_7d: await q(`SELECT day, page, target, n FROM site_clicks WHERE day >= ? ORDER BY day DESC, n DESC LIMIT 40`, since7.slice(0, 10)) },
     vouchers: await q(`SELECT product, status, count(*) n FROM vouchers WHERE session_id NOT LIKE 'test-%' GROUP BY product, status`).catch(() => []),
     controls: { outreach_paused_by_agent: (await kvGet(env, 'agent_outreach_paused')) === 'true', outreach_per_day_override: await kvGet(env, 'agent_outreach_per_day') },
     google_ads: await adsSummary(env).catch(e => ({ error: e.message })),
     claude_usd: { promo: Number(await kvGet(env, 'claude_usd_promo') || 0).toFixed(2), paid: Number(await kvGet(env, 'claude_usd_paid') || 0).toFixed(2) },
   };
-  await kvSet(env, 'status_json', JSON.stringify(status));
-  return status;
+  const re = agencyNameRe(await q(`SELECT agency, status IN (${POSITIVE.map(() => '?').join(',')}) engaged FROM prospects WHERE agency IS NOT NULL`, ...POSITIVE));
+  const safe = { ...redactDeep({ ...status, camp: null }, re), camp: status.camp };
+  await kvSet(env, 'status_json', JSON.stringify(safe));
+  return safe;
 }
 
 export async function cachedStatus(env) {

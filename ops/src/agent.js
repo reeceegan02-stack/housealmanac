@@ -16,6 +16,7 @@ import { queueNegatives, adsDetailForAgent, ADS_CAP_GBP } from './ads.js';
 import { sendMail } from './mail.js';
 import { startOrderWorkflow } from './orders.js';
 import { KB } from './kb.js';
+import { coldEmailAllowed } from './outbox.js';
 import { FIRST_SQL, FOLLOW_SQL, emailTestResults } from './variants.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -79,6 +80,7 @@ const TOOLS = {
         subject: { type: 'string' }, text: { type: 'string', description: 'Plain text, signed Reece, House Almanac, hello@housealmanac.co.uk. No opt-out line needed (added automatically).' },
         source_url: { type: 'string', description: 'Page where you found the address' } }, required: ['to', 'name_or_outlet', 'kind', 'subject', 'text', 'source_url'] } },
     async run(env, a, ctx) {
+      if (!coldEmailAllowed(a.kind)) { await logEvent(env, null, 'outbox_blocked', { kind: a.kind, at: 'queue' }); return 'Refused: cold email goes to estate agents only.'; }
       if ((ctx.queued = (ctx.queued || 0) + 1) > 15) return 'Limit of 15 pitches per run reached.';
       const body = String(a.text ?? '').trim();
       if (body.length < 200 || /^(undefined|null)$/i.test(body)) return 'Rejected: the pitch text is missing or too short. Pass the full email body in "text".';
@@ -197,9 +199,9 @@ async function improvementEvidence(env) {
   const views = await all(`SELECT path, sum(n) AS views FROM page_views WHERE day >= ? GROUP BY path ORDER BY views DESC LIMIT 20`, since.slice(0, 10));
   const etsy = await all(`SELECT day, title, views, favourites FROM etsy_listing_stats WHERE day IN ((SELECT max(day) FROM etsy_listing_stats), (SELECT min(day) FROM etsy_listing_stats WHERE day >= ?)) ORDER BY day, title`, since.slice(0, 10));
   let log = '';
-  try { const r = await fetch(IMPROVE_LOG_URL + '?t=' + Date.now(), { headers: { 'user-agent': 'housealmanac-ops' } }); if (r.ok) log = (await r.text()).slice(-9000); } catch { /* no log yet */ }
+  try { const r = await fetch(IMPROVE_LOG_URL + '?t=' + Date.now(), { headers: { 'user-agent': 'housealmanac-ops' } }); if (r.ok) log = (await r.text()).slice(0, 14000); /* running experiments, backlog, then the log, newest first */ } catch { /* no log yet */ }
   const emailTest = await emailTestResults(env).catch(() => null);
-  return { inbox, general, toReece, agentReplies, sent, problems, qa, orders, prospects, views, etsy, log, emailTest,
+  return { log, emailTest, orders, agentReplies, sent, prospects, views, etsy, problems, inbox, general, toReece, qa,
     ads: await adsDetailForAgent(env, scrub).catch(() => null), previous: await kvGet(env, 'improve_report') };
 }
 
@@ -210,19 +212,19 @@ export async function improveAgent(env) {
   const str = { type: 'string' };
   const REVIEW_TOOL = {
     name: 'submit_review', description: 'Submit the improvement review.',
-    input_schema: { type: 'object', required: ['summary', 'funnel', 'findings'], properties: {
+    input_schema: { type: 'object', required: ['summary', 'findings', 'funnel'], properties: { // findings early: a report cut off at the token limit keeps them
       summary: { type: 'string', description: '2 sentences, numbers first' },
-      funnel: { type: 'string', description: 'one line per channel' },
-      shipped: { type: 'array', items: str, description: 'items the log shows were done in the last 7 days, one short line each' },
-      experiment_verdicts: { type: 'array', items: { type: 'object', required: ['experiment', 'verdict', 'evidence'], properties: {
-        experiment: str, verdict: { type: 'string', enum: ['keep', 'revert', 'extend'] }, evidence: str } } },
       findings: { type: 'array', maxItems: 6, items: { type: 'object', required: ['rank', 'area', 'problem', 'change', 'kind'], properties: {
         rank: { type: 'integer' }, area: { type: 'string', enum: ['agents', 'inbox', 'prints', 'ads', 'etsy', 'website', 'orders', 'ops'] },
         problem: { type: 'string', description: 'what happened, with numbers' }, change: { type: 'string', description: 'the specific change to make' },
         kind: { type: 'string', enum: ['code', 'owner'] }, experiment: { type: 'string', description: 'if it is a test: the metric and judge date, else empty' } } } },
+      funnel: { type: 'string', description: 'one line per channel' },
+      shipped: { type: 'array', items: str, description: 'items the log shows were done in the last 7 days, one short line each' },
+      experiment_verdicts: { type: 'array', items: { type: 'object', required: ['experiment', 'verdict', 'evidence'], properties: {
+        experiment: str, verdict: { type: 'string', enum: ['keep', 'revert', 'extend'] }, evidence: str } } },
     } },
   };
-  const { text, data } = await claude(env, {
+  const request = {
     model: MODELS.research, maxTokens: 16000, tools: [REVIEW_TOOL], toolChoice: { type: 'tool', name: 'submit_review' },
     system: `You are the weekly improvement reviewer for House Almanac. ${RULES}`,
     messages: [{ role: 'user', content: `Goal: more paid orders at a profit, fewer mistakes, less of Reece's time. Revenue so far is close to nil, so be candid about what isn't working.
@@ -239,9 +241,18 @@ Do this:
 4. Propose at most 6 changes, ranked by expected effect on paid orders or on mistakes avoided. Include at least one experiment: one change, the number that judges it, and when to judge it. Each must be doable by a code session (copy, prompts, logic, pages, listings, ads text) unless it truly needs Reece (a card charge or an account). Don't repeat items the log shows were already done unless they failed.
 5. "shipped": the items the log shows were done in the last 7 days, one short line each (empty if none).
 Never include names of people or businesses, emails, street addresses or postcodes. Order IDs and counts are fine.
+Keep it short: every field under 60 words, findings before anything else.
 Submit the review with the submit_review tool.` }],
-  });
-  const call = (data?.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_review');
+  };
+  let { text, data } = await claude(env, request);
+  const submitted = (d) => (d?.content || []).find(c => c.type === 'tool_use' && c.name === 'submit_review');
+  // 16 Dec: the model spent its 16,000 tokens thinking and the report was cut off before the findings. Once more without up-front thinking.
+  if (data?.stop_reason === 'max_tokens' && !(submitted(data)?.input?.findings || []).length) {
+    await logEvent(env, null, 'agent_retry', { agent: 'improve', why: 'report cut off at the token limit', output_tokens: data?.usage?.output_tokens ?? null });
+    const again = await claude(env, { ...request, thinking: { type: 'between_tools' }, effort: 'medium' });
+    if (submitted(again.data) || again.text) ({ text, data } = again);
+  }
+  const call = submitted(data);
   // The model sometimes rejects the forced tool call and answers in text (7-12 Dec): parse it, and if that fails keep the text.
   let r = call?.input;
   // Action #12 (14 Dec): when the review doesn't come back through the tool, record why (stop reason, length, block types),

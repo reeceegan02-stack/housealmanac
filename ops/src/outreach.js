@@ -9,7 +9,8 @@ import { claude, MODELS, webSearchTool, parseJson } from './claude.js';
 import { kvGet, kvSet, now, logEvent, extractJson, ensureSchema, BRAND } from './util.js';
 import { sendMail } from './mail.js';
 import { outreachPaused, outreachPerDayOverride, creditReserveHit } from './controls.js';
-import { pickVariant } from './variants.js';
+import { pickVariant, FIRST_SQL, FOLLOW_SQL } from './variants.js';
+import { checkPublished, hasLegalForm } from './verify.js';
 
 // Worked through in order; each run moves on to the next area when the pool runs low.
 export const AREAS = [
@@ -22,7 +23,22 @@ export const AREAS = [
   'Halifax', 'Leeds', 'Harrogate', 'Ilkley', 'Skipton', 'York', 'Wakefield', 'Sheffield', 'Chesterfield', 'Buxton', 'Derby',
   'Nottingham', 'Leicester', 'Birmingham', 'Solihull', 'Sutton Coldfield', 'Stratford-upon-Avon', 'Cheltenham', 'Bath', 'Bristol',
   'Oxford', 'Cambridge', 'Norwich', 'Reading', 'Guildford', 'Brighton', 'Cardiff', 'Newcastle upon Tyne', 'Durham',
+  // Added 17 Dec 2026 (the list was about to repeat itself). England and Wales only.
+  'Beverley and Hull', 'Scarborough and Whitby', 'Doncaster', 'Barnsley', 'Rotherham', 'Keighley and Bingley', 'Darlington', 'Sunderland',
+  'Hexham and Corbridge', 'Carlisle', 'Kendal and Windermere', 'Lincoln', 'Newark-on-Trent', 'Grantham and Stamford', 'Mansfield',
+  'Loughborough', 'Market Harborough', 'Northampton', 'Kettering', 'Peterborough', 'Stafford', 'Stoke-on-Trent and Newcastle-under-Lyme',
+  'Lichfield', 'Shrewsbury', 'Telford', 'Ludlow', 'Hereford', 'Worcester', 'Malvern', 'Wolverhampton', 'Walsall', 'Dudley and Stourbridge',
+  'Coventry', 'Leamington Spa and Warwick', 'Rugby', 'Banbury', 'Bicester', 'Abingdon and Didcot', 'Milton Keynes', 'Bedford', 'Luton',
+  'St Albans', 'Hitchin and Letchworth', 'Hertford and Ware', 'Chelmsford', 'Colchester', 'Southend-on-Sea', 'Brentwood', 'Ipswich',
+  'Bury St Edmunds', 'Kings Lynn', 'Ely', 'Maidstone', 'Tunbridge Wells and Tonbridge', 'Sevenoaks', 'Canterbury and Whitstable',
+  'Hastings and St Leonards', 'Eastbourne', 'Lewes', 'Worthing', 'Chichester', 'Horsham', 'Reigate and Redhill', 'Epsom', 'Woking', 'Farnham',
+  'Basingstoke', 'Winchester', 'Southampton', 'Portsmouth and Southsea', 'Salisbury', 'Bournemouth and Poole', 'Dorchester and Weymouth',
+  'Newbury', 'Maidenhead and Windsor', 'High Wycombe', 'Swindon', 'Cirencester and Stroud', 'Gloucester', 'Taunton', 'Wells and Glastonbury',
+  'Weston-super-Mare', 'Exeter', 'Torquay and Newton Abbot', 'Plymouth', 'Barnstaple', 'Truro and Falmouth', 'St Austell',
+  'Swansea', 'Newport', 'Bridgend', 'Abergavenny and Monmouth', 'Carmarthen', 'Wrexham', 'Llandudno and Colwyn Bay',
+  'Walthamstow, London', 'Ealing, London', 'Crystal Palace, London', 'Richmond upon Thames', 'Bromley',
 ];
+export const FOLLOWUPS_PER_DAY = 15; // the MD, 15 Dec 2026 (actions 24, 31, 34 and 41): they had been running at 22-50 a day
 
 const FREE_MAIL = /@(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|aol|btinternet|sky|virginmedia|talktalk)\./i;
 const CHAINS = /(purplebricks|connells|your ?move|reeds ?rains|countrywide|bairstow|haart|foxtons|savills|knight ?frank|strutt|hamptons|chestertons|winkworth|leaders|yopa|ewemove|doorsteps|emoov|zoopla|rightmove|onthemarket)/i;
@@ -30,7 +46,8 @@ const CHAINS = /(purplebricks|connells|your ?move|reeds ?rains|countrywide|bairs
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d) + n * 86400e3).toISOString().slice(0, 10);
 const domainOf = (email) => String(email || '').toLowerCase().split('@')[1] || '';
-const beforeChristmas = () => new Date() < new Date(new Date().getFullYear() + '-12-19T00:00:00Z');
+// Agencies plan completions, not Christmas: from mid-December the pitch is the new year's completions (the MD's action #2).
+export const completingWhen = (d = new Date()) => (d >= new Date('2026-12-17T00:00:00Z') && d < new Date('2027-01-25T00:00:00Z') ? 'in January' : 'soon');
 
 // ---------- free framed samples ----------
 // Reece's rule: 5 free framed samples, plus one more for every agency that becomes a paying customer.
@@ -47,7 +64,7 @@ export async function samplesStatus(env) {
 // ---------- templates ----------
 export function firstEmail(p, offerSample) {
   const offer = offerSample
-    ? `If it's useful, I'll make one free for a buyer completing with you${beforeChristmas() ? ' before Christmas' : ' this month'}, so you can see it in person before deciding anything. Just reply with their new address.`
+    ? `If it's useful, I'll make one free for a buyer completing with you${completingWhen() === 'in January' ? ' in January' : ' this month'}, so you can see it in person before deciding anything. Just reply with their new address.`
     : `If it's useful, reply with the new address of a buyer completing with you and I'll email you a free proof of their print within 2 working days, so you can see exactly what they'd get before ordering anything.`;
   return {
     subject: `A completion gift for ${p.agency} buyers`,
@@ -165,7 +182,7 @@ export function officeFollowUpEmail(p, street, offerFree, env, order, firstSubje
 
 Just checking the print of ${street} reached you (it was in my last email). ${officeOffer(env, order, offerFree, true)}
 
-And if you have a buyer completing soon, send me their new address and I'll email you a free proof of their print (then it's ${AGENT_UNFRAMED ? '£75 framed or £39 unframed' : '£75'}, paid per print).
+And if you have a buyer completing ${completingWhen()}, send me their new address and I'll email you a free proof of their print (then it's ${AGENT_UNFRAMED ? '£75 framed or £39 unframed' : '£75'}, paid per print).
 
 Reece
 House Almanac · hello@housealmanac.co.uk
@@ -198,12 +215,14 @@ JSON only: {"agents": [{"agency": "the short trading name customers know, withou
     const ok = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) && !FREE_MAIL.test(email) && !CHAINS.test(`${a.agency} ${a.company} ${email}`)
       && /\b(ltd|limited|llp)\b/i.test(a.company || '');
     if (!ok || known.includes(domainOf(email))) { rejected++; continue; }
-    const verified = await verifyOnWebsite(a.website, email);
+    const v = await checkPublished(a.website, email);
+    const address = v.ok ? email : (v.alt || email); // the general address their own site publishes wins over one it doesn't show
+    const verified = v.ok || !!v.alt;
     const status = verified ? 'new' : 'unverified';
     const office = a.office && /[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}/i.test(a.office.postcode || '') && a.office.line1 ? a.office : null;
-    const r = await env.DB.prepare(`INSERT INTO prospects (email, agency, company, area, status, domain, website, created_at, notes, office_json)
-      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING`)
-      .bind(email, a.agency, `${a.company}${a.company_no ? ` (${a.company_no})` : ''}`, area, status, domainOf(email), a.website || null, now(), String(a.evidence || '').slice(0, 300), office ? JSON.stringify(office) : null).run();
+    const r = await env.DB.prepare(`INSERT INTO prospects (email, agency, company, area, status, domain, website, created_at, notes, office_json, verify_tries, verify_at, verify_note)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING`)
+      .bind(address, a.agency, `${a.company}${a.company_no ? ` (${a.company_no})` : ''}`, area, status, domainOf(email), a.website || null, now(), String(a.evidence || '').slice(0, 300), office ? JSON.stringify(office) : null, verified ? 0 : 1, now(), verified ? `published on ${v.page}` : v.reason).run();
     if (r.meta?.changes) { known.push(domainOf(email)); if (verified) added++; else rejected++; }
   }
   await logEvent(env, null, 'prospects_found', { area, found: list.length, added, rejected });
@@ -216,21 +235,36 @@ export function cleanAgency(name) {
     .replace(/\b(estate agents?|estate agency|ltd|limited|llp|sales (&|and) lettings)\b\.?/gi, '').replace(/\s{2,}/g, ' ').trim() || String(name || '').trim();
 }
 
-// The address must appear on the agency's own site (home, contact or about page).
-async function verifyOnWebsite(website, email) {
-  if (!website) return false;
-  let base;
-  try { base = new URL(/^https?:/.test(website) ? website : 'https://' + website); } catch { return false; }
-  const paths = ['/', '/contact', '/contact-us', '/contact/', '/about', '/about-us'];
-  for (const path of paths) {
-    try {
-      const r = await fetch(new URL(path, base.origin), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; HouseAlmanac/1.0; +https://housealmanac.co.uk)' }, redirect: 'follow', signal: AbortSignal.timeout(10000) });
-      if (!r.ok) continue;
-      const html = (await r.text()).toLowerCase().replace(/&#64;|&#x40;|\[at\]|\(at\)/g, '@');
-      if (html.includes(email)) return true;
-    } catch (e) { /* next page */ }
-  }
-  return false;
+// Agencies found earlier whose address couldn't be confirmed: check their website again (free: no Claude use), up to 3 times, 3 days
+// apart. Nobody is emailed until this passes: the legal form (Ltd/LLP) and the page the address was found on are kept on the record.
+export async function recheckUnverified(env, limit = 20) {
+  const { results } = await env.DB.prepare(`SELECT email, company, website, domain FROM prospects WHERE status = 'unverified' AND coalesce(verify_tries, 0) < 3
+    AND (verify_at IS NULL OR verify_at < ?) ORDER BY coalesce(verify_tries, 0), created_at DESC LIMIT ?`).bind(new Date(Date.now() - 3 * 86400e3).toISOString(), limit).all();
+  const out = { checked: 0, verified: 0, swapped: 0, not_on_site: 0, unreachable: 0, no_legal_form: 0 };
+  const one = async (p) => {
+    out.checked++;
+    const mark = (note) => env.DB.prepare(`UPDATE prospects SET verify_tries = coalesce(verify_tries, 0) + 1, verify_at = ?, verify_note = ? WHERE email = ?`).bind(now(), note, p.email).run();
+    if (!hasLegalForm(p)) { out.no_legal_form++; return mark('no Ltd/LLP on record'); }
+    const v = await checkPublished(p.website, p.email);
+    if (v.ok) {
+      const r = await env.DB.prepare(`UPDATE prospects SET status = 'new', verify_at = ?, verify_note = ? WHERE email = ? AND status = 'unverified'`).bind(now(), `published on ${v.page}`, p.email).run();
+      if (r.meta?.changes) out.verified++;
+      return;
+    }
+    if (v.alt) { // their site publishes another general office address: use that one
+      const used = await env.DB.prepare(`SELECT 1 FROM prospects WHERE email = ? OR (domain = ? AND status NOT IN ('unverified', 'send_failed'))`).bind(v.alt, p.domain || domainOf(p.email)).first();
+      if (used) { out.not_on_site++; return mark('agency already on the list'); }
+      const r = await env.DB.prepare(`UPDATE OR IGNORE prospects SET email = ?, status = 'new', verify_at = ?, verify_note = ? WHERE email = ? AND status = 'unverified'`)
+        .bind(v.alt, now(), `published on ${v.page} (general address, replaced the one first found)`, p.email).run();
+      if (r.meta?.changes) { out.verified++; out.swapped++; }
+      return;
+    }
+    out[v.reason]++;
+    return mark(v.reason);
+  };
+  for (let i = 0; i < results.length; i += 4) await Promise.all(results.slice(i, i + 4).map(p => one(p).catch(() => {}))); // a few at a time
+  await logEvent(env, null, 'prospects_rechecked', out);
+  return out;
 }
 
 // ---------- the daily run ----------
@@ -254,9 +288,19 @@ async function nextArea(env) {
   return AREAS[i % AREAS.length];
 }
 
+// The batch for the day: confirmed addresses of limited companies and LLPs only (PECR). A record with no Ltd/LLP on it is put on hold.
+export async function pickBatch(env, n) {
+  if (!(n > 0)) return [];
+  const { results } = await env.DB.prepare(`SELECT * FROM prospects WHERE status = 'new' ORDER BY created_at LIMIT ?`).bind(n + 20).all();
+  const held = results.filter(p => !hasLegalForm(p));
+  for (const p of held) await env.DB.prepare(`UPDATE prospects SET status = 'unverified', verify_note = 'no Ltd/LLP on record', verify_tries = 3 WHERE email = ?`).bind(p.email).run();
+  if (held.length) await logEvent(env, null, 'outreach_held', { n: held.length, why: 'no limited company or LLP on record' });
+  return results.filter(hasLegalForm).slice(0, n);
+}
+
 export async function sendFirstEmails(env, n) {
   const s = await samplesStatus(env);
-  const { results } = await env.DB.prepare(`SELECT * FROM prospects WHERE status = 'new' ORDER BY created_at LIMIT ?`).bind(n).all();
+  const results = await pickBatch(env, n);
   let sent = 0;
   for (const p of results) {
     const t = firstEmail(p, s.left > 0);
@@ -311,21 +355,30 @@ export async function sendPreviewEmail(env, order, street, proofBytes) {
   return { sent: true };
 }
 
+// At most FOLLOWUPS_PER_DAY a day in total (however many times this runs), longest waiting first, and one per agency ever:
+// 'emailed' becomes 'followed_up', and the events log is checked as well.
 export async function sendFollowUps(env) {
   const s = await samplesStatus(env);
-  const { results } = await env.DB.prepare(`SELECT * FROM prospects WHERE status = 'emailed' AND followup_due IS NOT NULL AND followup_due <= ? LIMIT 100`).bind(today()).all();
+  const sentToday = (await env.DB.prepare(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND ${FOLLOW_SQL}`).bind(today()).first()).n || 0;
+  const room = Math.max(0, FOLLOWUPS_PER_DAY - sentToday);
+  const due = `status = 'emailed' AND followup_due IS NOT NULL AND followup_due <= ?`;
+  const waiting = (await env.DB.prepare(`SELECT count(*) n FROM prospects WHERE ${due}`).bind(today()).first()).n || 0;
+  if (!room) return { sent: 0, waiting, capped: true };
+  const { results } = await env.DB.prepare(`SELECT * FROM prospects WHERE ${due} ORDER BY followup_due, last_contact LIMIT ?`).bind(today(), room).all();
   let sent = 0;
   for (const p of results) {
     const office = JSON.parse(p.office_json || '{}');
     const prev = office.order_id ? await env.DB.prepare('SELECT id, created_at FROM orders WHERE id = ?').bind(office.order_id).first() : null;
     const t = office.street ? officeFollowUpEmail(p, office.street, s.left > 0, env, prev, office.first_subject) : followUpEmail(p, s.left > 0 && office.offer === 'buyer_sample');
     try {
-      await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6, tag: 'follow', variant: office.variant || null });
-      await env.DB.prepare(`UPDATE prospects SET status = 'followed_up', last_contact = ?, followup_due = NULL WHERE email = ?`).bind(now(), p.email).run();
-      sent++;
+      const before = await env.DB.prepare(`SELECT 1 FROM events WHERE kind = 'email_sent' AND lower(json_extract(detail, '$.to')) = lower(?) AND ${FOLLOW_SQL} LIMIT 1`).bind(p.email).first();
+      const r = before ? { skipped: 'already followed up' }
+        : await sendMail(env, { to: p.email, subject: t.subject, text: t.text, fromName: 'Reece Egan-Sheath | House Almanac', dedupeDays: 6, tag: 'follow', variant: office.variant || null });
+      await env.DB.prepare(`UPDATE prospects SET status = 'followed_up', last_contact = ?, followup_due = NULL WHERE email = ?`).bind(before ? p.last_contact : now(), p.email).run();
+      if (!r?.skipped) sent++;
     } catch (e) { /* try again tomorrow */ }
   }
-  return { sent };
+  return { sent, waiting: Math.max(0, waiting - results.length) };
 }
 
 export class OutreachWorkflow extends WorkflowEntrypoint {
@@ -333,20 +386,27 @@ export class OutreachWorkflow extends WorkflowEntrypoint {
     const env = this.env;
     const R = { retries: { limit: 2, delay: '1 minute', backoff: 'exponential' }, timeout: '15 minutes' };
     const target = await step.do('plan', async () => { await ensureSchema(env); return perDay(env); });
+    // First up to 60 agencies already found but not confirmed (free), then new areas (about 15 searches each) until there are enough.
+    const pool = { recheck: { checked: 0, verified: 0 }, areas: 0, found: 0, added: 0 };
+    for (let i = 0; target > 0 && i < 3; i++) {
+      const r = await step.do(`recheck ${i}`, R, () => recheckUnverified(env));
+      pool.recheck.checked += r.checked; pool.recheck.verified += r.verified;
+      if (!r.checked) break;
+    }
     for (let i = 0; i < 4; i++) {
-      const pool = await step.do(`pool ${i}`, () => poolSize(env));
-      if (pool >= target) break;
-      await step.do(`find ${i}`, R, async () => findProspects(env, await nextArea(env)));
+      const n = await step.do(`pool ${i}`, () => poolSize(env));
+      if (n >= target) break;
+      const f = await step.do(`find ${i}`, R, async () => findProspects(env, await nextArea(env)));
+      pool.areas++; pool.found += f.found; pool.added += f.added;
     }
     const follow = await step.do('send follow-ups', () => sendFollowUps(env));
-    const batch = await step.do('pick prospects', async () =>
-      (await env.DB.prepare(`SELECT * FROM prospects WHERE status = 'new' ORDER BY created_at LIMIT ?`).bind(target).all()).results);
+    const batch = await step.do('pick prospects', () => pickBatch(env, target));
     const started = [];
     for (let i = 0; i < batch.length; i++) {
       started.push(await step.do(`preview ${i}`, { retries: { limit: 1, delay: '1 minute' } }, () => startPreview(env, batch[i])));
       if (i < batch.length - 1) await step.sleep(`gap ${i}`, env.OUTREACH_GAP || '4 minutes');
     }
-    await step.do('log', () => logEvent(env, null, 'outreach_day', { target, started: started.length, follow }));
+    await step.do('log', () => logEvent(env, null, 'outreach_day', { target, started: started.length, follow, pool }));
     return { target, started, follow };
   }
 }
@@ -374,6 +434,26 @@ export async function startDailyOutreach(env, d = new Date()) {
   } catch (e) {
     return { skipped: 'already ran today' };
   }
+}
+
+// A weekday with no first emails is raised the same day (17:00 UTC), with the reason, as an alert for Operations; Sales sees it in its
+// numbers. 8-10 Dec went by unnoticed: outreach was paused by the Claude credit reserve and nothing said so.
+export async function zeroSendAlert(env, d = new Date()) {
+  const day = d.toISOString().slice(0, 10);
+  if (d.getUTCDay() % 6 === 0 || d.getUTCHours() < 17 || (await kvGet(env, 'zero_send_checked')) === day) return null;
+  await kvSet(env, 'zero_send_checked', day);
+  const n = (await env.DB.prepare(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND at >= ? AND ${FIRST_SQL}`).bind(day).first()).n || 0;
+  if (n) return { first_emails: n };
+  const run = await env.DB.prepare(`SELECT detail FROM events WHERE kind = 'outreach_day' AND at >= ? ORDER BY id DESC LIMIT 1`).bind(day).first();
+  const why = await creditReserveHit(env) ? 'the Claude credit reserve is holding new agencies back'
+    : await outreachPaused(env) ? 'outreach is paused'
+    : (await perDay(env)) === 0 ? 'the daily volume is set to 0'
+    : !run ? 'the daily run has not finished or did not start'
+    : (await poolSize(env)) === 0 ? 'no confirmed agencies left to email' : 'the run finished but no first email was logged (check the office previews)';
+  await logEvent(env, null, 'outreach_zero_day', { day, why });
+  await env.DB.prepare(`INSERT INTO company_alerts (at, kind, from_email, subject, body, status) VALUES (?, 'system', ?, ?, ?, 'open')`)
+    .bind(now(), BRAND.from, `No first emails to agencies on ${day}`, `No first email went to an agency today. Reason: ${why}. Last run: ${run?.detail || 'none today'}`).run();
+  return { first_emails: 0, why };
 }
 
 // One-off (10 Nov 2026): office prints emailed before the attachment fix arrived as empty files.
