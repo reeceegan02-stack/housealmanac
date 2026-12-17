@@ -77,13 +77,13 @@ an order has a FORMAT (`product`: framed, unframed, framed-a2, unframed-a2, digi
   (emails nobody, prints nothing; about 30p of research each) and "Check print costs" asks Prodigi for live quotes (POST /dashboard/action,
   same key as the dashboard). All five checks passed on 3 Dec. `marketing/samples.txt` + the "Fetch samples" GitHub Action copy finished
   check-order artwork into `marketing/samples/` (the only way to see artwork from a cloud session: the container can't reach the worker).
-  Tests: `cd ops && npm ci && node test/compose.test.mjs && node test/editions.test.mjs`.
+  Tests: `cd ops && npm ci && node test/compose.test.mjs && node test/editions.test.mjs`, or `npm test` for all four.
 - Proof vision check (checkProof) answers via a tool call `submit_check` since 7 Dec. The model rejected the forced
-  tool_choice with a 400 (7-10 Dec), so claude.js retries once with tool_choice auto (test/claude.test.mjs; `npm test` runs all three tests).
+  tool_choice with a 400 (7-10 Dec), so claude.js retries once with tool_choice auto (test/claude.test.mjs; `npm test` runs all four tests).
 - Not yet proven with real money: a paid order-form checkout end to end (checkout creation is tested live; the paid → order step is unit-tested).
 
 Stripe payment links: framed https://buy.stripe.com/4gM14p7UJfBSffW9512wU00 · unframed https://buy.stripe.com/00waEZ1wlblC5Fm3KH2wU01
-Christmas: last order date 9 December (from 10 Dec the homepage bar and Christmas block, the order form's posted formats and /gift point to the digital file and vouchers; all hide after 25 Dec).
+Christmas: last order date 9 December (from 10 Dec the homepage bar and Christmas block, the order form's posted formats and /gift point to the digital file and vouchers; all hide after 25 Dec). From 17 Dec the home hero leads with the voucher and the digital file (blocks #hx / #hn in index.html; back to normal by itself on 26 Dec).
 Gift vouchers (9 Nov): framed £89 https://buy.stripe.com/28EcN74IxdtKebS2GD2wU03 · unframed £39 https://buy.stripe.com/6oUdRb0shfBSffW1Cz2wU04
 (pages /gift and /redeem). Frame colour: black by default; white or natural on request (inbox stores ship_json.frame_colour, Prodigi gets it).
 Unframed A3 ships ROLLED in a cardboard tube via Evri (no flat option at A3). Reece (20 Nov): "it didn't come out too bad", move to thicker
@@ -221,6 +221,17 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   Reece opens /etsy/connect and clicks Allow). Reece must paste ETSY_KEYSTRING + ETSY_SHARED_SECRET as Build secrets (never enter keys yourself).
   Once connected: cron pulls paid receipts → workflow → printed straight after the automatic check (the live listing offers no proof) → tracking to Etsy.
   Stopgap until then: Reece forwards Etsy's "You made a sale" email to hello@ and the inbox creates the order (external_ref etsy-<receipt>, so no duplicates later).
+
+- **Outreach rules in code (17 Dec 2026)**: follow-ups at most 15 a day in total and one per agency ever (FOLLOWUPS_PER_DAY in outreach.js; the
+  MD's decision); first emails only to records with Ltd/LLP and an address confirmed on the agency's own site (verify.js checkPublished: also
+  reads encoded and Cloudflare-protected addresses and follows the site's contact links; may use the general office address the site publishes).
+  Each run first re-checks up to 60 `unverified` agencies (free; 3 tries, 3 days apart; prospects.verify_*), then searches new AREAS (184; the first 84
+  ran out about 14 Dec). A weekday with no first emails by 17:00 UTC → company_alerts + event outreach_zero_day. Cold email that isn't to an agency is refused
+  (outbox.js coldEmailAllowed). Emails sent as "Reece Egan-Sheath | House Almanac" carry no Christmas or voucher line. Tests: test/outreach.test.mjs.
+- **Public snapshot**: status.js strips agency names from everything but the camp section (agencyNameRe). New: website.buy_clicks_7d, outreach.emails_by_day,
+  address_checks, areas, zero_days. Revenue counts office samples only when paid for (the £30 framing).
+- **Checking the live site from a cloud session**: run the GitHub Action "Live site check" (site-check.yml): it clicks every buy button on the
+  real site and prints where each goes and what is counted. Name a new button with `data-hit="..."` (site/ads.js).
 
 ## Agents (monitoring, maintenance, growth) — nothing depends on Reece's laptop
 - Worker cron rebuilds a privacy-safe snapshot every 30 min → public https://housealmanac-ops.reeceegan02.workers.dev/status.json
@@ -365,8 +376,8 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
 - `ops/` cloud operations worker · `site/` website · `pipeline/` print templates and render scripts · `marketing/` mockups, Etsy listing, ad copy · `business/` pricing model, ledger, prospects.
 
 ## Budget tracker (£2,000 all-in, from 9 Nov 2026)
-Spent to 14 Dec: £481.61 in business/ledger.csv (adds Google Ads 5-14 Dec £74.10 and Etsy Ads 3-13 Dec £46.33 to the £361.18 to 11 Dec) (Claude top-up 11 Dec £50, domain £4.10, test print £15.48, Cloudflare £3.90/mo, Claude credit £18.60, samples 1-3 £124.26,
-Etsy £14.22 incl. £9.99 charged after the 2 Dec refund and 3 new listings £0.45, Google Ads £130.62 to 4 Dec). Revenue: £0 (first order, £39 Etsy, refunded 2 Dec: Northern Ireland).
+Spent to 17 Dec: £533.27 in business/ledger.csv (£481.61 to 14 Dec plus £51.66 for the framed office print HA-1Q2X5E, which the agency paid £30 towards) (adds Google Ads 5-14 Dec £74.10 and Etsy Ads 3-13 Dec £46.33 to the £361.18 to 11 Dec) (Claude top-up 11 Dec £50, domain £4.10, test print £15.48, Cloudflare £3.90/mo, Claude credit £18.60, samples 1-3 £124.26,
+Etsy £14.22 incl. £9.99 charged after the 2 Dec refund and 3 new listings £0.45, Google Ads £130.62 to 4 Dec). Revenue: £30 (that office print, 15 Dec; the first order, £39 Etsy, was refunded 2 Dec: Northern Ireland).
 Claude: free $100 API credit to 24 Dec + $20 prepaid; top-up ($100, approved 18 Nov) not bought; next check 3 Dec. Org spend limit $200/month.
 Committed: 6 more free unframed samples × £21.66; Etsy Ads US$10/day to 31 Dec, set 7 Dec (Reece's yes 5 Dec, max ~£205; it spent US$23.91 in its first ~12 days, ~US$2/day, of the US$5 cap; the 31 Dec switch-off task logs the actual spend); Google Ads up to £280 total to 23 Dec.
 Claude top-up: about £50 (~$60) bought by Reece 11 Dec; PREPAID_USD raised to 174, so agency outreach, the email test and the nightly review resume (paused 8-11 Dec by the credit reserve). Auto-reload turned on by Reece the same day ($60, about £48, each time the balance falls to $10): Claude can now cost up to $200 (~£160) a month.
