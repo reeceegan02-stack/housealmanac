@@ -43,4 +43,5 @@ jobs:
           node c.js
       - name: One test click to the counter
         if: always()
-        run: curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'origin: https://housealmanac.co.uk' -A 'HouseAlmanac site check' --data 'click:/live-check>test' https://housealmanac-ops.reeceegan02.workers.dev/hit
+        run: |
+          curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'origin: https://housealmanac.co.uk' -A 'HouseAlmanac site check' --data 'click:/live-check>test' https://housealmanac-ops.reeceegan02.workers.dev/hit
