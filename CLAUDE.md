@@ -331,6 +331,14 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   their notebook, the team's lessons into KV camp_sim_lessons (last 12, shown to later teams). Page /camp/tests (GET /camp/tests/data):
   papers per day by format, marks per day, each candidate's marks today / 7 days / total. The chosen design gets "Tests per day" and
   "Simulations" buttons injected (designPage).
+  **Simulations are the main training (Reece, 18 Dec 16:58: "make the simulations the main thing with a test after each simulation
+  ends ... one of each category in so we should be running 5 simulations at a time")**: KV camp_mode (default 'sim') turns off class papers
+  (drills stay). ensureSims (tick step) keeps SIM_TEAMS = 5 simulations running, each with one active trainee per role (needs 10+ roles
+  free; people waiting on their post-sim test are left out). Members see their own decisions in full and the team's latest moves in short;
+  the game master sees results only plus the quarter's decisions. Scoring adds `industry` (real similar businesses); each member then gets a
+  'simtest' job (single student, kind = sim id, area = student id): half on their own decisions, half on similar real businesses, plus a
+  scenario at their worst moment. Turns only run while the day's budget allows (b.ok). Interview bar: 8+ marks in 30 days; sims and sim
+  tests count as exams.
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)

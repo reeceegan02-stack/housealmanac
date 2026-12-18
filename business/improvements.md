@@ -138,3 +138,4 @@ Format: name · change · metric that judges it · started · judge on (date or 
 - 2026-12-01 · Orders outside England and Wales are stopped at once with a ready-to-send buyer message (the first order was in
   Northern Ireland and stalled for a day). Watch: address problems per week.
 - 2026-12-18: Camp: $15/day ceiling and need-based, fair test planning (last ten classes had been starved); simulations run by quarter until failure, goal or 5 years, with lessons carried forward; new /camp/tests page (tests per day and per candidate).
+- 2026-12-18: Camp: simulations are now the main training: 5 at a time, one trainee per role in each, running until failure, goal or 5 years; a personal test after each (own decisions + similar real businesses); class papers off (drills stay).

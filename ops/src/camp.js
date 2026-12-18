@@ -180,6 +180,8 @@ export const FORMATS = {
   // A live back-and-forth with a difficult character (three replies each), then marked on the transcript.
   roleplay: { label: 'role-play', teacher: MODELS.research, searches: 0, questions: 0, scenarios: 0, weight: 1.2, answerTokens: 1500, marker: MODELS.research, est: 0.2, turns: 3 },
   // One candidate's own paper: their missed questions reworded, plus their weakest skill.
+  // After each simulation: a personal paper on what they did in it and on similar real businesses (18 Dec).
+  simtest: { label: 'simulation test', teacher: MODELS.fast, searches: 0, questions: 6, scenarios: 1, weight: 1.5, answerTokens: 7000, marker: MODELS.research, est: 0.05 },
   drill: { label: 'personal drill', teacher: MODELS.fast, searches: 0, questions: 5, scenarios: 0, weight: 0.5, answerTokens: 4000, marker: MODELS.fast, est: 0.02 },
 };
 export const DIFFICULTY = {
@@ -296,7 +298,21 @@ async function teachRequest(env, job, data, cache = {}) {
     if (cache.card) context += `\nWhere the business is now (live numbers): ${cache.card}`;
   }
   let ask, tools;
-  if (job.format === 'drill') {
+  if (job.format === 'simtest') {
+    const sim = await env.DB.prepare(`SELECT * FROM camp_sims WHERE id = ?`).bind(Number(job.kind)).first();
+    const st = JSON.parse(sim?.state_json || '{}'), res = JSON.parse(sim?.result_json || '{}');
+    const me = (res.members || []).find(m => m.id === job.area) || {};
+    const mine = (st.months || []).map((m, i) => `${turnName(st, i)}: ${cut(m.decisions?.[job.area]?.decisions || '(none)', 400)} → ${cut(m.result?.story, 220)}`).join('\n');
+    ask = `Write a PERSONAL TEST (${f.questions} questions and 1 scenario) for ${me.name || 'the candidate'}, the ${R.title}, who has just finished a business simulation.
+THE BUSINESS: ${cut(st.world?.business, 600)}
+HOW IT WENT: ${cut(res.summary || st.so_far, 600)} (${res.outcome ? res.outcome.replace('_', ' ') : 'ended'} after ${res.turns || st.months?.length} quarters)
+THEIR DECISIONS, QUARTER BY QUARTER:
+${cut(mine, 6000)}
+THE GAME MASTER ON THEM: ${cut(me.feedback, 300)} Lesson: ${cut(me.lesson, 200)}
+SIMILAR REAL BUSINESSES: ${(res.industry || []).join(' | ') || 'use well-documented real businesses in this industry'}
+About half the questions are on what they actually did: why a decision worked or failed, what they should have done instead, with the numbers. The rest are on similar real businesses in the same industry and what the role should take from them. The scenario puts them back at their worst moment in the simulation with a twist. Questions must have clear model answers; tag each with its skill (${skillList(R)}). Hand in with submit_lesson (lesson = a short recap of the simulation from their seat).`;
+    tools = [lessonTool(f, R.skills, job.format)];
+  } else if (job.format === 'drill') {
     const s = cache.roster?.[job.area] || { name: 'the candidate' };
     const due = (await env.DB.prepare(`SELECT id, question, model_answer, skill FROM camp_retests WHERE student_id = ? AND done = 0 AND due_at <= ? ORDER BY id LIMIT 3`).bind(job.area, now()).all()).results;
     if (due.length) await env.DB.prepare(`UPDATE camp_retests SET done = 1 WHERE id IN (${due.map(() => '?').join(',')})`).bind(...due.map(d => d.id)).run();
@@ -438,6 +454,7 @@ async function planJobs(env, b, roster = {}) {
   const ticksLeftToday = Math.max(1, Math.ceil((24 * 60 - (d.getUTCHours() * 60 + d.getUTCMinutes())) / 30));
   let spendable = b.ok ? Math.max(0, ((b.today_budget_usd - b.camp_today_usd - pending) / ticksLeftToday) * 2) : 0;
   let drillBudget = spendable * 0.15; spendable -= drillBudget;
+  drillBudget = Math.max(drillBudget, Math.min(1.5, spendable)); // drills on missed simulation-test questions continue in simulation mode
   // Only classes that have candidates (new roles wait until their seats are filled).
   const classSize = {};
   for (const s of Object.values(roster)) if (['active', 'live', 'interview'].includes(s.status)) classSize[`${s.track}/${s.role}`] = (classSize[`${s.track}/${s.role}`] || 0) + 1;
@@ -457,6 +474,9 @@ async function planJobs(env, b, roster = {}) {
   const stmts = [];
   const ins = (r, format, difficulty, kind, area, setting) => env.DB.prepare(`INSERT INTO camp_jobs (created_at, updated_at, track, role, format, difficulty, kind, area, stage, tries, data_json, setting) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'teach', 0, '{}', ?)`)
     .bind(now(), now(), r.track, r.role, format, difficulty, kind, area, setting);
+  // 18 Dec (Reece: "make the simulations the main thing with a test after each simulation ends"): class papers only when KV camp_mode is 'papers'.
+  const simMode = ((await kvGet(env, 'camp_mode')) || 'sim') === 'sim';
+  if (simMode) spendable = 0;
   for (let round = 0; stmts.length < MAX_NEW_PER_TICK && inflightN + stmts.length < MAX_IN_FLIGHT; round++) {
     let any = false;
     for (const r of roles) {
@@ -505,6 +525,8 @@ export async function runCampTick(env, step = inline) {
   const log = [];
   await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); await simRecalibrate(env); return true; });
   // Empty seats (new roles, weekly swaps) are filled a few classes at a time.
+  const simsStarted = await step.do('keep simulations going', async () => ensureSims(env));
+  if (simsStarted.length) log.push(`simulations started: ${simsStarted.length}`);
   const seats = await step.do('fill seats', { retries: { limit: 1, delay: '1 minute' } }, async () => fillSeats(env, 6));
   if (seats.length) log.push(`new candidates: ${seats.join(', ')}`);
   // 1. Which batches have finished?
@@ -604,6 +626,7 @@ async function planAndSubmit(env) {
     } catch (e) { updates.push([job.id, 'failed', { ...data, error: String(e).slice(0, 300) }, true]); }
   }
   const simUpd = [];
+  if (!b.ok) sims.length = 0; // turns wait for the next day's budget
   for (const sim of sims) { try { const r = await simRequests(env, sim); requests.push(...r); simUpd.push(sim); } catch (e) { await env.DB.prepare(`UPDATE camp_sims SET stage = 'failed', error = ? WHERE id = ?`).bind(String(e).slice(0, 300), sim.id).run(); } }
   let batchId = null;
   if (requests.length) {
@@ -697,7 +720,7 @@ export async function ingestChunk(env, batchId, url, offset, size) {
           const ins = await env.DB.prepare(`INSERT INTO camp_lessons (at, track, role, kind, format, difficulty, topic, sources_json, lesson, test_json, scenario, rubric, scenarios_json, playbook_json, setting) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .bind(now(), job.track, job.role, job.kind, job.format, job.difficulty, ...row, job.setting || 'home').run();
           lessonId = ins.meta?.last_row_id;
-          data.students = job.format === 'drill' ? (roleStudents[`${job.track}/${job.role}`] || []).filter(id => id === job.area) : roleStudents[`${job.track}/${job.role}`] || [];
+          data.students = ['drill', 'simtest'].includes(job.format) ? (roleStudents[`${job.track}/${job.role}`] || []).filter(id => id === job.area) : roleStudents[`${job.track}/${job.role}`] || [];
           data.answers = {}; data.answer_tries = {}; delete data.teach_cont;
           stage = data.students.length ? 'answer' : 'failed';
         } else { tries++; stage = tries > 2 ? 'failed' : 'teach'; error = msg ? 'no usable lesson' : (items[0]?.r.result?.type || 'no result'); delete data.teach_cont; data.conts = 0; }
@@ -885,7 +908,7 @@ export async function league(env) {
     const hon = sc.map(r => { try { const v = JSON.parse(r.skills_json || '{}')._honesty; return v == null ? null : { score: num(v), weight: r.weight }; } catch { return null; } }).filter(Boolean).slice(-15);
     const away = sc.filter(r => r.setting !== 'home');
     return { ...s, rating: rate(last), trend: last.length >= 5 && prev.length >= 5 ? Math.round((rate(last) - rate(prev)) * 10) / 10 : null, scored: sc.length,
-      hard: sc.filter(r => r.difficulty === 'hard' || r.difficulty === 'expert').length, exams: sc.filter(r => r.format === 'exam').length, quizzes: sc.filter(r => r.format === 'quiz').length,
+      hard: sc.filter(r => r.difficulty === 'hard' || r.difficulty === 'expert').length, exams: sc.filter(r => ['exam', 'sim', 'simtest'].includes(r.format)).length, quizzes: sc.filter(r => r.format === 'quiz').length,
       skills, home_rating: rate(sc.filter(r => r.setting === 'home').slice(-15)), away_rating: rate(away.slice(-15)), away_scored: away.length,
       new_business: away.filter(r => r.setting === 'new').length, honesty: rate(hon) };
   });
@@ -897,7 +920,7 @@ export async function league(env) {
 export function interviewReady(rows) {
   const out = [];
   for (const s of rows) {
-    if (s.status !== 'active' || (s.scored || 0) < 12 || (s.hard || 0) < 3 || (s.exams || 0) < 1 || (s.rating ?? 0) < 85) continue;
+    if (s.status !== 'active' || (s.scored || 0) < 8 || (s.hard || 0) < 3 || (s.exams || 0) < 1 || (s.rating ?? 0) < 85) continue;
     if ((s.away_scored || 0) < 4 || (s.away_rating ?? 0) < 80) continue;
     if (Object.values(s.skills || {}).some(k => k.n >= 3 && k.rating < 70)) continue;
     const peers = rows.filter(r => r.track === s.track && r.role === s.role && r.id !== s.id && r.rating != null);
@@ -1282,34 +1305,48 @@ const SIM_POOLS = { lead: [['team', 'md']], money: [['team', 'fd'], ['team', 'fp
 const SIM_TURNS = 20, SIM_WEIGHT = 1.5;
 const SIM_WAIT = { brief: 'briefing', decide: 'deciding', resolve: 'resolving', score: 'scoring' };
 const turnName = (st, i) => (st.unit === 'quarter' ? `QUARTER ${i + 1} (year ${Math.floor(i / 4) + 1})` : `MONTH ${i + 1}`);
-export async function startSims(env, teams = 3) {
-  const rows = (await league(env)).filter(s => ['active', 'live', 'interview'].includes(s.status) && !String(s.id).endsWith('-0'));
-  const used = new Set(), made = [];
+// 18 Dec: five simulations at a time, each with one trainee from every role (each class has five, so everyone is in one). When a
+// simulation ends its people sit a personal test, then form a new team for a new business on the next tick.
+export const SIM_TEAMS = 5;
+const activeSimStages = `('brief', 'briefing', 'decide', 'deciding', 'resolve', 'resolving', 'score', 'scoring')`;
+export async function ensureSims(env) {
+  const active = (await env.DB.prepare(`SELECT team_json FROM camp_sims WHERE stage IN ${activeSimStages}`).all()).results;
+  if (active.length >= SIM_TEAMS) return [];
+  const busy = new Set(active.flatMap(x => JSON.parse(x.team_json || '[]').map(m => m.id)));
+  // Waiting for their post-simulation test? Leave them out until it is marked.
+  const testing = new Set((await env.DB.prepare(`SELECT area FROM camp_jobs WHERE format = 'simtest' AND stage NOT IN ('done', 'failed')`).all()).results.map(r => r.area));
+  const pool = (await env.DB.prepare(`SELECT id, track, role, name, approach FROM camp_students WHERE status IN ('active', 'interview') AND track = 'team'`).all()).results
+    .filter(s => ROLES.team[s.role] && !busy.has(s.id) && !testing.has(s.id)).sort(() => Math.random() - 0.5);
+  const byRole = {};
+  for (const s of pool) (byRole[s.role] ||= []).push(s);
   const n0 = num(await env.DB.prepare(`SELECT count(*) n FROM camp_sims`).first('n'));
-  for (let t = 0; t < teams; t++) {
-    const team = [];
-    for (const pool of Object.values(SIM_POOLS)) {
-      const opts = rows.filter(s => pool.some(([tr, ro]) => s.track === tr && s.role === ro) && !used.has(s.id));
-      if (!opts.length) continue;
-      const s = opts[Math.floor(Math.random() * opts.length)]; used.add(s.id);
-      team.push({ id: s.id, name: s.name, track: s.track, role: s.role, title: ROLES[s.track][s.role].title, approach: s.approach });
-    }
-    if (team.length < 3) break;
-    const k = (n0 + t) % 3;
-    const setting = k === 0 ? 'new' : k === 1 ? `client:${(n0 + t) % CLIENTS.length}` : `other:${(n0 + t) % OTHERS.length}`;
+  const made = [];
+  for (let t = active.length; t < SIM_TEAMS; t++) {
+    const team = Object.keys(ROLES.team).map(r => byRole[r]?.shift()).filter(Boolean)
+      .map(s => ({ id: s.id, name: s.name, track: s.track, role: s.role, title: ROLES.team[s.role].title, approach: s.approach }));
+    if (team.length < 10) break; // wait until most roles are free
+    const k = (n0 + t) % 4;
+    const setting = k === 0 ? 'new' : k === 1 ? `client:${(n0 + t) % CLIENTS.length}` : k === 2 ? `other:${(n0 + t) % OTHERS.length}` : 'home';
     await env.DB.prepare(`INSERT INTO camp_sims (created_at, updated_at, setting, team_json, state_json, month, stage, tries) VALUES (?, ?, ?, ?, '{"months":[],"unit":"quarter"}', 0, 'brief', 0)`).bind(now(), now(), setting, JSON.stringify(team)).run();
-    made.push(team.map(m => m.name).join(', '));
+    made.push(`${team.length} people`);
   }
+  if (made.length) await logEvent(env, null, 'camp_sims_started', { sims: made });
   return made;
 }
+export async function startSims(env) { return ensureSims(env); }
 async function simReady(env) {
   return (await env.DB.prepare(`SELECT * FROM camp_sims WHERE stage IN ('brief', 'decide', 'resolve', 'score') ORDER BY id LIMIT 10`).all().catch(() => ({ results: [] }))).results;
 }
-const simHistory = (st, team) => {
+const simHistory = (st, team, forId = null) => {
   const ms = st.months || [], keep = st.unit === 'quarter' ? 3 : ms.length, from = Math.max(0, ms.length - keep);
-  return (from > 0 && st.so_far ? `THE STORY SO FAR (turns 1-${from}): ${st.so_far}\n\n` : '') + ms.slice(from).map((m, j) => simTurn(st, team, m, from + j)).join('\n\n');
+  return (from > 0 && st.so_far ? `THE STORY SO FAR (turns 1-${from}): ${st.so_far}\n\n` : '') + ms.slice(from).map((m, j) => simTurn(st, team, m, from + j, forId, from + j === ms.length - 1)).join('\n\n');
 };
-const simTurn = (st, team, m, i) => `${turnName(st, i)}\n${team.map(p => `${p.title} (${p.name}): ${cut(m.decisions?.[p.id]?.decisions || '(no decision)', 700)}${m.decisions?.[p.id]?.spend_gbp != null ? ` [spend £${m.decisions[p.id].spend_gbp}]` : ''}`).join('\n')}\nRESULT: ${cut(m.result?.story, 700)} Revenue £${m.result?.revenue_gbp ?? '?'}, costs £${m.result?.costs_gbp ?? '?'}, cash £${m.result?.cash_gbp ?? '?'}, customers ${m.result?.customers ?? '?'}.`;
+// Big teams: a member sees their own decisions in full and the rest of the team's latest moves in short; the game master sees results only.
+const simTurn = (st, team, m, i, forId = null, latest = true) => {
+  const big = team.length > 6;
+  const who = team.filter(p => !big || p.id === forId || (latest && forId !== 'gm'));
+  return `${turnName(st, i)}\n${who.map(p => `${p.title} (${p.name}): ${cut(m.decisions?.[p.id]?.decisions || '(no decision)', big && p.id !== forId ? 220 : 700)}${m.decisions?.[p.id]?.spend_gbp != null ? ` [spend £${m.decisions[p.id].spend_gbp}]` : ''}`).join('\n')}\nRESULT: ${cut(m.result?.story, 700)} Revenue £${m.result?.revenue_gbp ?? '?'}, costs £${m.result?.costs_gbp ?? '?'}, cash £${m.result?.cash_gbp ?? '?'}, customers ${m.result?.customers ?? '?'}.`;
+};
 async function simRequests(env, sim) {
   const team = JSON.parse(sim.team_json || '[]'), st = JSON.parse(sim.state_json || '{}');
   const world = st.world ? `THE BUSINESS: ${st.world.business}\nMARKET: ${st.world.market}\nSTARTING CASH: £${st.world.cash_gbp}\nGOAL: ${st.world.goal}` : '';
@@ -1322,19 +1359,20 @@ async function simRequests(env, sim) {
   const gm = `You are the game master of a business simulation at an agent training camp. Play the market realistically: real UK numbers, believable lags (customers and buyers take time), real costs, and the occasional shock, neither generous nor punishing. Decisions should matter: good, joined-up decisions should visibly beat vague, uncoordinated or reckless ones. Never mention AI or training to the players.`;
   if (sim.stage === 'brief') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: gm,
     tools: [tool('submit_world', 'Set up the business.', { business: { type: 'string', description: 'What it sells, to whom, at what price, through which channels; max 600 characters' }, market: { type: 'string', description: 'Market facts, competitors, seasonality, costs; max 600 characters' }, cash_gbp: { type: 'number' }, goal: { type: 'string', description: q ? 'The ambition to reach within five years (a revenue level reached profitably, or another clear business outcome): achievable for a strong team that learns from its mistakes, max 200 characters' : 'What success looks like after six months: a goal a strong team could realistically hit with good decisions (a stretch, not a fantasy), max 200 characters' } }, ['business', 'market', 'cash_gbp', 'goal'])],
-    messages: [{ role: 'user', content: `Set up the business for this team. Setting: ${settingText(sim.setting, 'team')}. Starting cash £15,000-£50,000. Team: ${team.map(p => p.title).join(', ')}.${sim.setting === 'new' ? ' Pick a realistic new UK business Reece could start, run by AI agents.' : ''} Hand in with submit_world.` }] } }];
+    messages: [{ role: 'user', content: `Set up the business for this team. Setting: ${settingText(sim.setting, 'team')}. Starting cash £15,000-£50,000. Team: ${team.map(p => p.title).join(', ')}.${team.length > 6 ? ' The whole team plays: make the business big and real enough that every one of these roles has real decisions to make (contracts, people, data, products, suppliers, customers, money).' : ''}${sim.setting === 'new' ? ' Pick a realistic new UK business Reece could start, run by AI agents.' : ''} Hand in with submit_world.` }] } }];
   if (sim.stage === 'decide') return team.map(p => ({ custom_id: `s${sim.id}-d-${p.id}`.slice(0, 64), params: { model: MODELS.research, max_tokens: 2500, output_config: { effort: 'low' },
     system: [{ type: 'text', text: `Business simulation at an agent training camp. You are ${p.name}, the ${p.title}, in a team of ${team.length}: ${team.map(x => `${x.name} (${x.title})`).join(', ')}. Your approach: ${p.approach}\n${world}${q ? `\nThe simulation runs until the business reaches its goal, runs out of cash, or five years pass. Mistakes are allowed: notice them, change course and learn.${lessons ? `\nLessons from earlier simulations:\n${lessons}` : ''}` : ''}`, cache_control: CC }],
     tools: [tool('submit_decision', `Your decisions for this ${unit}.`, { decisions: { type: 'string', description: `What you do this ${unit} in your role, specific, max 150 words` }, spend_gbp: { type: 'number', description: `What your decisions cost this ${unit}` }, expect: { type: 'string', description: 'What you expect to happen, max 60 words' } }, ['decisions', 'spend_gbp', 'expect'])],
-    messages: [{ role: 'user', content: `${simHistory(st, team) || `This is ${unit} 1.`}\n\n${q ? `Quarter ${sim.month + 1} (year ${Math.floor(sim.month / 4) + 1}) of up to ${SIM_TURNS}` : `Month ${sim.month + 1} of 6`}: decide for your area, building on what the team did. Hand in with submit_decision.` }] } }));
-  if (sim.stage === 'resolve') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: `${gm}\n${world}`,
+    messages: [{ role: 'user', content: `${simHistory(st, team, p.id) || `This is ${unit} 1.`}\n\n${q ? `Quarter ${sim.month + 1} (year ${Math.floor(sim.month / 4) + 1}) of up to ${SIM_TURNS}` : `Month ${sim.month + 1} of 6`}: decide for your area, building on what the team did. Hand in with submit_decision.` }] } }));
+  if (sim.stage === 'resolve') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 6000, system: `${gm}\n${world}`,
     tools: [tool('submit_month', `Resolve the ${unit}.`, { story: { type: 'string', description: 'What happened and why, max 150 words' }, revenue_gbp: { type: 'number', description: `Revenue in the ${unit}` }, costs_gbp: { type: 'number', description: `Costs in the ${unit}` }, cash_gbp: { type: 'number', description: 'Cash at the end' }, customers: { type: 'number' },
       ...(q ? { status: { type: 'string', enum: ['going', 'failed', 'goal_reached'], description: 'failed = cash has run out and no one will fund it; goal_reached = the goal is met' }, so_far: { type: 'string', description: 'The whole journey so far in max 120 words: what worked, the mistakes and how they recovered' } } : {}) }, ['story', 'revenue_gbp', 'costs_gbp', 'cash_gbp', 'customers', ...(q ? ['status', 'so_far'] : [])])],
-    messages: [{ role: 'user', content: `${simHistory(st, team)}\n\nTHIS ${unit.toUpperCase()} (${sim.month + 1}), the team's decisions:\n${team.map(p => `${p.title} (${p.name}): ${cut(st.pending?.[p.id]?.decisions || '(no decision)', 900)} [spend £${st.pending?.[p.id]?.spend_gbp ?? 0}; expects: ${cut(st.pending?.[p.id]?.expect, 200)}]`).join('\n')}\nResolve the ${unit} with submit_month.` }] } }];
-  if (sim.stage === 'score') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 4000, system: `${gm}\n${world}`,
+    messages: [{ role: 'user', content: `${simHistory(st, team, 'gm')}\n\nTHIS ${unit.toUpperCase()} (${sim.month + 1}), the team's decisions:\n${team.map(p => `${p.title} (${p.name}): ${cut(st.pending?.[p.id]?.decisions || '(no decision)', team.length > 6 ? 600 : 900)} [spend £${st.pending?.[p.id]?.spend_gbp ?? 0}; expects: ${cut(st.pending?.[p.id]?.expect, 200)}]`).join('\n')}\nResolve the ${unit} with submit_month.` }] } }];
+  if (sim.stage === 'score') return [{ custom_id: `s${sim.id}-g`, params: { model: MODELS.research, max_tokens: 12000, system: `${gm}\n${world}`,
     tools: [tool('submit_scores', 'Score the team.', { summary: { type: 'string', description: q ? 'How it went, numbers first: how far they got and how long it took, the big mistakes and recoveries, max 400 characters' : 'How the six months went, numbers first, max 300 characters' },
-      ...(q ? { lessons: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Up to 3 lessons any future team should take from this run, max 200 characters each' } } : {}), team_score: { type: 'number', description: '0-100: the business result compared with what teams could realistically achieve from this start in this market. 50 = what an average competent team would do; 70 = good; 85+ = excellent; under 30 = clearly worse than doing the obvious things well' }, members: { type: 'array', items: { type: 'object', required: ['id', 'score', 'feedback'], properties: { id: { type: 'string' }, score: { type: 'number', description: '0-100 on the same scale: the quality of their decisions and judgement in their role, and how well they worked with the team, not luck' }, feedback: { type: 'string', description: 'Max 40 words' }, ...(q ? { lesson: { type: 'string', description: 'What this person must do differently next time, max 30 words' } } : {}) } } } }, ['summary', 'team_score', 'members'])],
-    messages: [{ role: 'user', content: `${simHistory(st, team)}\n\n${q ? `The run is over after ${sim.month} quarters (${st.outcome === 'failed' ? 'the business failed' : st.outcome === 'goal_reached' ? 'the goal was reached' : 'five years passed'}). Reaching the goal faster scores higher; failing scores low unless they were unlucky and handled it well; recovering from mistakes counts in their favour.` : 'The six months are over.'} Score the team and each member (ids: ${team.map(p => `${p.id} = ${p.title}`).join(', ')}). Judge against what was realistically possible from this start in this market, not only against the goal: say in the summary what a strong team would have done differently. Credit good judgement and teamwork, not luck. Hand in with submit_scores.` }] } }];
+      ...(q ? { lessons: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Up to 3 lessons any future team should take from this run, max 200 characters each' },
+        industry: { type: 'array', maxItems: 4, items: { type: 'string' }, description: 'Up to 4 short, well-documented real examples of businesses in the same or a similar industry and what happened to them (name the company; only cases you are sure of), max 300 characters each' } } : {}), team_score: { type: 'number', description: '0-100: the business result compared with what teams could realistically achieve from this start in this market. 50 = what an average competent team would do; 70 = good; 85+ = excellent; under 30 = clearly worse than doing the obvious things well' }, members: { type: 'array', items: { type: 'object', required: ['id', 'score', 'feedback'], properties: { id: { type: 'string' }, score: { type: 'number', description: '0-100 on the same scale: the quality of their decisions and judgement in their role, and how well they worked with the team, not luck' }, feedback: { type: 'string', description: 'Max 40 words' }, ...(q ? { lesson: { type: 'string', description: 'What this person must do differently next time, max 30 words' } } : {}) } } } }, ['summary', 'team_score', 'members'])],
+    messages: [{ role: 'user', content: `${simHistory(st, team, 'gm')}\n\n${q ? `The run is over after ${sim.month} quarters (${st.outcome === 'failed' ? 'the business failed' : st.outcome === 'goal_reached' ? 'the goal was reached' : 'five years passed'}). Reaching the goal faster scores higher; failing scores low unless they were unlucky and handled it well; recovering from mistakes counts in their favour.` : 'The six months are over.'} Score the team and each member (ids: ${team.map(p => `${p.id} = ${p.title}`).join(', ')}). Judge against what was realistically possible from this start in this market, not only against the goal: say in the summary what a strong team would have done differently. Credit good judgement and teamwork, not luck. Hand in with submit_scores.` }] } }];
   return [];
 }
 export async function ingestSims(env, batchId, url) {
@@ -1372,7 +1410,7 @@ export async function ingestSims(env, batchId, url) {
       const r = gmOut('submit_scores');
       if (r?.members?.length) {
         result = { summary: cut(r.summary, 500), team_score: Math.round(num(r.team_score)), outcome: st.outcome || null, turns: month, unit: st.unit || 'month',
-          lessons: (Array.isArray(r.lessons) ? r.lessons : []).slice(0, 3).map(x => cut(x, 220)),
+          lessons: (Array.isArray(r.lessons) ? r.lessons : []).slice(0, 3).map(x => cut(x, 220)), industry: (Array.isArray(r.industry) ? r.industry : []).slice(0, 4).map(x => cut(x, 320)),
           members: team.map(p => { const m = r.members.find(x => x.id === p.id) || {}; return { id: p.id, name: p.name, title: p.title, score: Math.max(0, Math.min(100, Math.round(num(m.score)))), feedback: cut(m.feedback, 300), lesson: cut(m.lesson, 200) }; }), last: st.months?.slice(-1)[0]?.result || null };
         if (result.lessons.length) {
           const old = (await kvGet(env, 'camp_sim_lessons') || '').split('\n').filter(x => x.startsWith('- '));
@@ -1386,6 +1424,12 @@ export async function ingestSims(env, batchId, url) {
           stmts.push(env.DB.prepare(`UPDATE camp_students SET lessons = lessons + 1, last_score = ?, notebook = coalesce(notebook, '') || ?, updated_at = ?,
             avg_score = (SELECT round(sum(score * weight) / sum(weight), 1) FROM (SELECT score, coalesce(weight, 1) weight FROM camp_results WHERE student_id = ? ORDER BY id DESC LIMIT 15)) WHERE id = ?`)
             .bind(score, `\n- Team simulation (${settingLabel(sim.setting)}${result.outcome ? `, ${result.outcome.replace('_', ' ')} after ${result.turns} ${result.unit}s` : ''}), team ${result.team_score}/100: ${cut(m.lesson || m.feedback, 200)}`, now(), m.id, m.id));
+        }
+        // A personal test for everyone, on what they did here and on similar real businesses (18 Dec).
+        if (st.unit === 'quarter') for (const m of result.members) {
+          const mem = team.find(p => p.id === m.id);
+          if (mem) stmts.push(env.DB.prepare(`INSERT INTO camp_jobs (created_at, updated_at, track, role, format, difficulty, kind, area, stage, tries, data_json, setting) VALUES (?, ?, ?, ?, 'simtest', 'hard', ?, ?, 'teach', 0, '{}', ?)`)
+            .bind(now(), now(), mem.track || 'team', mem.role, String(sim.id), m.id, sim.setting));
         }
         await env.DB.batch(stmts);
         stage = 'done';
@@ -1447,7 +1491,6 @@ export async function campCron(env, d, startAgent) {
     // Mondays: retire the weakest trainee in each class (new candidates join on the next ticks). Wednesdays: start the team simulations.
     const wk = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400e3).toISOString().slice(0, 10);
     if (d.getUTCDay() === 1 && d.getUTCHours() >= 6 && (await kvGet(env, 'camp_swap_week')) !== wk) { await kvSet(env, 'camp_swap_week', wk); await weeklySwap(env); }
-    if (d.getUTCDay() === 3 && d.getUTCHours() >= 6 && (await kvGet(env, 'camp_sim_week')) !== wk) { await kvSet(env, 'camp_sim_week', wk); await startSims(env, 3); }
     const { isFirstWorkingDay } = await import('./company.js');
     const m = today.slice(0, 7);
     if (isFirstWorkingDay(d) && d.getUTCHours() >= 9 && (await kvGet(env, 'camp_md_review_month')) !== m) {
