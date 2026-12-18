@@ -527,10 +527,9 @@ async function planJobs(env, b, roster = {}) {
 const inline = { do: async (name, opts, fn) => (fn || opts)() };
 export async function runCampTick(env, step = inline) {
   const log = [];
-  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); await simRecalibrate(env); await oneDayCaps(env); return true; });
+  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); await simRecalibrate(env); await oneDayCaps(env); await simRepair(env); return true; });
   // Empty seats (new roles, weekly swaps) are filled a few classes at a time.
-  const simsStarted = await step.do('keep simulations going', async () => ensureSims(env));
-  if (simsStarted.length) log.push(`simulations started: ${simsStarted.length}`);
+  // Simulations are started only by the runner (sim_run): two starters at the same cron slot made 10 sims at once on 18 Dec.
   const seats = await step.do('fill seats', { retries: { limit: 1, delay: '1 minute' } }, async () => fillSeats(env, 6));
   if (seats.length) log.push(`new candidates: ${seats.join(', ')}`);
   // 1. Which batches have finished?
@@ -1313,6 +1312,41 @@ const turnName = (st, i) => (st.unit === 'quarter' ? `QUARTER ${i + 1} (year ${M
 // simulation ends its people sit a personal test, then form a new team for a new business on the next tick.
 export const SIM_TEAMS = 5;
 const activeSimStages = `('brief', 'briefing', 'decide', 'deciding', 'resolve', 'resolving', 'score', 'scoring')`;
+// 18 Dec: state was cut at 200,000 characters, which broke the JSON at about quarter 8 (20 people x full decisions per quarter) and
+// failed every simulation. Older quarters now keep only a short version of each decision (players and the game master only ever see the
+// last 3 in full; the story so far covers the rest), and the state is never cut mid-JSON.
+function simCompact(st, short = 200) {
+  const ms = st.months || [];
+  for (let i = 0; i < ms.length - 3; i++) for (const d of Object.values(ms[i].decisions || {})) { if (d.decisions) d.decisions = cut(d.decisions, short); delete d.expect; }
+  return st;
+}
+function simStateJson(st) {
+  let t = JSON.stringify(simCompact(st));
+  if (t.length > 900000) t = JSON.stringify(simCompact(st, 60));
+  return t;
+}
+// One-off repair (18 Dec): sims 4-8 (the first round) broke at quarter 8. Keep the complete quarters and score them as stopped early, so
+// everyone still gets their marks, lessons and post-simulation test. Sims 9-18 were duplicate starts (people in two teams at once): void.
+export async function simRepair(env) {
+  if (await kvGet(env, 'camp_sim_repair_1')) return;
+  await kvSet(env, 'camp_sim_repair_1', now());
+  const rows = (await env.DB.prepare(`SELECT id, state_json FROM camp_sims WHERE stage = 'failed' AND id BETWEEN 4 AND 18`).all().catch(() => ({ results: [] }))).results;
+  const stmts = [];
+  for (const r of rows) {
+    if (r.id > 8) { stmts.push(env.DB.prepare(`UPDATE camp_sims SET stage = 'void', error = 'started twice at once; lost to a storage fault at quarter 8' WHERE id = ?`).bind(r.id)); continue; }
+    const t = r.state_json || '';
+    let st = null;
+    try { st = JSON.parse(t); } catch {
+      const k = t.lastIndexOf('},{"decisions":{');
+      if (k > 0) try { st = JSON.parse(t.slice(0, k + 1) + ']}'); } catch { st = null; }
+    }
+    if (!st?.months?.length) { stmts.push(env.DB.prepare(`UPDATE camp_sims SET stage = 'void', error = 'state lost' WHERE id = ?`).bind(r.id)); continue; }
+    st.unit = 'quarter'; st.outcome = 'stopped'; delete st.pending;
+    stmts.push(env.DB.prepare(`UPDATE camp_sims SET stage = 'score', month = ?, tries = 0, batch_id = NULL, error = NULL, state_json = ? WHERE id = ?`).bind(st.months.length, simStateJson(st), r.id));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  await logEvent(env, null, 'camp_sim_repair', { rows: rows.length });
+}
 export async function ensureSims(env) {
   const active = (await env.DB.prepare(`SELECT team_json FROM camp_sims WHERE stage IN ${activeSimStages}`).all()).results;
   if (active.length >= SIM_TEAMS) return [];
@@ -1376,7 +1410,7 @@ async function simRequests(env, sim) {
     tools: [tool('submit_scores', 'Score the team.', { summary: { type: 'string', description: q ? 'How it went, numbers first: how far they got and how long it took, the big mistakes and recoveries, max 400 characters' : 'How the six months went, numbers first, max 300 characters' },
       ...(q ? { lessons: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Up to 3 lessons any future team should take from this run, max 200 characters each' },
         industry: { type: 'array', maxItems: 4, items: { type: 'string' }, description: 'Up to 4 short, well-documented real examples of businesses in the same or a similar industry and what happened to them (name the company; only cases you are sure of), max 300 characters each' } } : {}), team_score: { type: 'number', description: '0-100: the business result compared with what teams could realistically achieve from this start in this market. 50 = what an average competent team would do; 70 = good; 85+ = excellent; under 30 = clearly worse than doing the obvious things well' }, members: { type: 'array', items: { type: 'object', required: ['id', 'score', 'feedback'], properties: { id: { type: 'string' }, score: { type: 'number', description: '0-100 on the same scale: the quality of their decisions and judgement in their role, and how well they worked with the team, not luck' }, feedback: { type: 'string', description: 'Max 40 words' }, ...(q ? { lesson: { type: 'string', description: 'What this person must do differently next time, max 30 words' } } : {}) } } } }, ['summary', 'team_score', 'members'])],
-    messages: [{ role: 'user', content: `${simHistory(st, team, 'gm')}\n\n${q ? `The run is over after ${sim.month} quarters (${st.outcome === 'failed' ? 'the business failed' : st.outcome === 'goal_reached' ? 'the goal was reached' : 'five years passed'}). Reaching the goal faster scores higher; failing scores low unless they were unlucky and handled it well; recovering from mistakes counts in their favour.` : 'The six months are over.'} Score the team and each member (ids: ${team.map(p => `${p.id} = ${p.title}`).join(', ')}). Judge against what was realistically possible from this start in this market, not only against the goal: say in the summary what a strong team would have done differently. Credit good judgement and teamwork, not luck. Hand in with submit_scores.` }] } }];
+    messages: [{ role: 'user', content: `${simHistory(st, team, 'gm')}\n\n${q ? `The run is over after ${sim.month} quarters (${st.outcome === 'failed' ? 'the business failed' : st.outcome === 'goal_reached' ? 'the goal was reached' : st.outcome === 'stopped' ? 'the run was stopped early by a technical fault, not by the team: judge the quarters played' : 'five years passed'}). Reaching the goal faster scores higher; failing scores low unless they were unlucky and handled it well; recovering from mistakes counts in their favour.` : 'The six months are over.'} Score the team and each member (ids: ${team.map(p => `${p.id} = ${p.title}`).join(', ')}). Judge against what was realistically possible from this start in this market, not only against the goal: say in the summary what a strong team would have done differently. Credit good judgement and teamwork, not luck. Hand in with submit_scores.` }] } }];
   return [];
 }
 export async function ingestSims(env, batchId, url) {
@@ -1440,7 +1474,7 @@ export async function ingestSims(env, batchId, url) {
       } else retry();
     }
     await env.DB.prepare(`UPDATE camp_sims SET stage = ?, month = ?, tries = ?, batch_id = NULL, state_json = ?, result_json = coalesce(?, result_json), updated_at = ? WHERE id = ?`)
-      .bind(stage, month, tries, JSON.stringify(st).slice(0, 200000), result ? JSON.stringify(result) : null, now(), sim.id).run();
+      .bind(stage, month, tries, simStateJson(st), result ? JSON.stringify(result) : null, now(), sim.id).run();
     moved++;
   }
   await addCampUsd(env, usd);
@@ -1748,7 +1782,7 @@ export function simsPageHtml() {
 function money(v){return v==null?'–':'£'+Math.round(v).toLocaleString('en-GB')}
 function spark(ms,key,col){var v=ms.map(function(m){return (m.result||{})[key]||0});if(!v.length)return '';var mx=Math.max.apply(null,v.concat([1])),mn=Math.min.apply(null,v.concat([0]));var w=220,h=48,pts=v.map(function(x,i){return (v.length<2?w/2:i*(w/(v.length-1)))+','+(h-4-(x-mn)/(mx-mn||1)*(h-8))}).join(' ');return '<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img"><polyline fill="none" stroke="'+col+'" stroke-width="2.5" points="'+pts+'"/></svg>'}
 function show(id){api('/camp/sim/'+id+'/data').then(function(s){if(!s)return;var r=s.result,ms=s.months||[];var w=s.world||{};
-var U=s.unit==='quarter'?'Quarter':'Month',OUT={failed:'failed',goal_reached:'goal reached',time_up:'five years up'};
+var U=s.unit==='quarter'?'Quarter':'Month',OUT={failed:'failed',goal_reached:'goal reached',time_up:'five years up',stopped:'stopped early (technical fault)'};
 var h='<div class="box"><h2>Simulation #'+e(s.id)+(r?' · team '+e(r.team_score)+'/100':' · '+e(s.stage)+', '+U.toLowerCase()+' '+e(s.month))+(s.outcome?' · <b>'+e(OUT[s.outcome]||s.outcome)+'</b> after '+e(s.month)+' '+U.toLowerCase()+'s':'')+'</h2><p class="sub">Set in '+e(s.where)+'</p>'+(w.business?'<p><b>The business:</b> '+e(w.business)+'</p><p><b>The market:</b> '+e(w.market)+'</p><p><b>Starting cash:</b> '+money(w.cash_gbp)+' · <b>Goal:</b> '+e(w.goal)+'</p>':'')+'</div>';
 if(r){h+='<div class="box"><h2>How they were scored</h2><p>'+e(r.summary)+'</p><p class="sub">Each person\\'s mark = the average of their own score and the team score ('+e(r.team_score)+').</p>'+r.members.map(function(m){return '<p><b>'+e(m.name)+'</b> · '+e(m.title)+' · own score '+e(m.score)+' → mark '+Math.round((m.score+r.team_score)/2)+'<br><span class="sub">'+e(m.feedback)+'</span>'+(m.lesson?'<br><b>Lesson:</b> '+e(m.lesson):'')+'</p>'}).join('')+((r.lessons||[]).length?'<h3>Lessons passed to the next teams</h3><ul>'+r.lessons.map(function(l){return '<li>'+e(l)+'</li>'}).join('')+'</ul>':'')+'</div>'}
 if(s.so_far)h+='<div class="box"><b>The story so far:</b> '+e(s.so_far)+'</div>';
@@ -1820,6 +1854,7 @@ export async function simStep(env) {
     await env.DB.prepare(`UPDATE camp_sims SET stage = CASE stage WHEN 'briefing' THEN 'brief' WHEN 'deciding' THEN 'decide' WHEN 'resolving' THEN 'resolve' WHEN 'scoring' THEN 'score' ELSE stage END, batch_id = NULL, tries = tries + 1 WHERE batch_id = ?`).bind(bt.id).run();
   }
   await kvSet(env, 'camp_sim_batches', JSON.stringify(keep));
+  await simRepair(env);
   await ensureSims(env);
   const b = await campBudget(env);
   const sims = b.ok ? await simReady(env) : [];

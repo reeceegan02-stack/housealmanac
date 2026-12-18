@@ -344,6 +344,7 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   min with 3-minute sleeps) owns simulations: collects finished batches (KV camp_sim_batches), sends the next stage, keeps 5 running; the
   tick no longer sends sim stages. A quarter takes ~5-10 min at batch price. Standing daily ceiling $30 (KV camp_daily_cap_usd overrides;
   KV camp_daily_cap_usd_<date> for one day; 18 Dec = $67).
+  **18 Dec 20:00 fix**: state_json was cut at 200,000 characters, which broke every simulation at quarter 8; older quarters now keep 200-character decisions (simCompact) and the state is never cut. Only the runner starts sims (the tick also did, so 10 started at once at 18:30 with people in two teams). simRepair (once, KV camp_sim_repair_1) scored sims 4-8 as 'stopped' after 8 quarters and voided 9-18.
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)
