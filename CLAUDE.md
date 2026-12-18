@@ -323,6 +323,14 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   (POST /admin/agent/run {agent:'camp_design'}) has the best candidate in website, brand and data each write a full camp page (KV
   camp_design_<n>; placeholder /*CAMP_HELPERS*/ gets KEY_JS). Reece picks at /camp/designs (POST /camp/design/pick {n}); /camp serves
   KV camp_design_live, else the original, which stays at /camp/classic.
+  **18 Dec (Reece: "costing me £50 a day ... learn but spend less but not hinder progress"; "let them go until failure ... 2 years or
+  5 years")**: daily ceiling KV camp_daily_cap_usd (default $15) in campBudget. planJobs is need-based and fair: classes with a trainee
+  under 15 marks in 14 days go first and get up to 8 papers a day, settled classes 2 (the old fixed role order starved the last ten classes:
+  49 candidates had one mark, early classes 100+). Simulations (state unit 'quarter') run a quarter per turn until the business fails
+  (cash < 0 or status failed), reaches its five-year goal, or 20 quarters; older turns fold into st.so_far; each member's lesson goes into
+  their notebook, the team's lessons into KV camp_sim_lessons (last 12, shown to later teams). Page /camp/tests (GET /camp/tests/data):
+  papers per day by format, marks per day, each candidate's marks today / 7 days / total. The chosen design gets "Tests per day" and
+  "Simulations" buttons injected (designPage).
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)

@@ -137,3 +137,4 @@ Format: name · change · metric that judges it · started · judge on (date or 
   Our Story ad group; three new Etsy listings. Watch: orders by edition and format.
 - 2026-12-01 · Orders outside England and Wales are stopped at once with a ready-to-send buyer message (the first order was in
   Northern Ireland and stalled for a day). Watch: address problems per week.
+- 2026-12-18: Camp: $15/day ceiling and need-based, fair test planning (last ten classes had been starved); simulations run by quarter until failure, goal or 5 years, with lessons carried forward; new /camp/tests page (tests per day and per candidate).
