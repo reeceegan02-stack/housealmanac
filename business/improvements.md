@@ -139,3 +139,4 @@ Format: name · change · metric that judges it · started · judge on (date or 
   Northern Ireland and stalled for a day). Watch: address problems per week.
 - 2026-12-18: Camp: $15/day ceiling and need-based, fair test planning (last ten classes had been starved); simulations run by quarter until failure, goal or 5 years, with lessons carried forward; new /camp/tests page (tests per day and per candidate).
 - 2026-12-18: Camp: simulations are now the main training: 5 at a time, one trainee per role in each, running until failure, goal or 5 years; a personal test after each (own decisions + similar real businesses); class papers off (drills stay).
+- 2026-12-18: Camp: simulation runner (a stage every 3 minutes instead of every 30, same batch price); daily ceiling $30 so a full round of five simulations plus tests can finish each day (Reece's yes); 18 Dec ceiling $67.

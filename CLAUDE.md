@@ -339,6 +339,11 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   'simtest' job (single student, kind = sim id, area = student id): half on their own decisions, half on similar real businesses, plus a
   scenario at their worst moment. Turns only run while the day's budget allows (b.ok). Interview bar: 8+ marks in 30 days; sims and sim
   tests count as exams.
+  **Simulation runner and daily limit (18 Dec 17:04-17:05; Reece: "Can it not go faster?", "increase the limit as I want them to do a full
+  simulation and the tests after every day")**: agent `sim_run` (camp.js runSimRunner/simStep, started by the cron every slot, loops ~27
+  min with 3-minute sleeps) owns simulations: collects finished batches (KV camp_sim_batches), sends the next stage, keeps 5 running; the
+  tick no longer sends sim stages. A quarter takes ~5-10 min at batch price. Standing daily ceiling $30 (KV camp_daily_cap_usd overrides;
+  KV camp_daily_cap_usd_<date> for one day; 18 Dec = $67).
   **Promotion only through an interview with Reece**: bar (code, interviewReady) = 12+ marked tests in 30 days incl. 3+ hard/expert and
   1+ exam, rating 85+, 8+ ahead of the rest of the class. The evening class review (camp_review, 20:00+ UTC) opens at most one interview a
   day (max 2 open): the candidate writes a pack (90-day plan, first changes, expected results at 30/90 days, scenario answers, risks, needs)

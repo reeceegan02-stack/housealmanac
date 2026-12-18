@@ -228,7 +228,9 @@ export async function campBudget(env) {
   const daysLeft = dim - d.getUTCDate() + 1;
   // Reece, 18 Dec: "is there no way we can have them learn but spend less". Daily ceiling (KV camp_daily_cap_usd, default $15); testing
   // is now need-based (see planJobs), so the ceiling no longer starves anyone.
-  const dailyCap = num(await kvGet(env, 'camp_daily_cap_usd')) || 15;
+  // Reece, 18 Dec 17:05: "increase the limit as I want them to do a full simulation and the tests after every day": $30 a day (a full
+  // round of five simulations plus tests is estimated at about $25). A one-day override (KV camp_daily_cap_usd_<date>) wins.
+  const dailyCap = num(await kvGet(env, `camp_daily_cap_usd_${day()}`)) || num(await kvGet(env, 'camp_daily_cap_usd')) || 30;
   const today = Math.max(0, Math.min(dailyCap, (allowance - campM + campD) / daysLeft));
   const paused = (await kvGet(env, 'camp_paused')) === 'true';
   const ok = !paused && campD < today && ha + campM < orgLimit - safety;
@@ -523,7 +525,7 @@ async function planJobs(env, b, roster = {}) {
 const inline = { do: async (name, opts, fn) => (fn || opts)() };
 export async function runCampTick(env, step = inline) {
   const log = [];
-  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); await simRecalibrate(env); return true; });
+  await step.do('seed', async () => { await ensureSchema(env); await seedRoster(env); await migrateToTeam(env); await simRecalibrate(env); await oneDayCaps(env); return true; });
   // Empty seats (new roles, weekly swaps) are filled a few classes at a time.
   const simsStarted = await step.do('keep simulations going', async () => ensureSims(env));
   if (simsStarted.length) log.push(`simulations started: ${simsStarted.length}`);
@@ -626,7 +628,7 @@ async function planAndSubmit(env) {
     } catch (e) { updates.push([job.id, 'failed', { ...data, error: String(e).slice(0, 300) }, true]); }
   }
   const simUpd = [];
-  if (!b.ok) sims.length = 0; // turns wait for the next day's budget
+  sims.length = 0; // the simulation runner (simStep) owns simulations now
   for (const sim of sims) { try { const r = await simRequests(env, sim); requests.push(...r); simUpd.push(sim); } catch (e) { await env.DB.prepare(`UPDATE camp_sims SET stage = 'failed', error = ? WHERE id = ?`).bind(String(e).slice(0, 300), sim.id).run(); } }
   let batchId = null;
   if (requests.length) {
@@ -1482,7 +1484,7 @@ export async function campCron(env, d, startAgent) {
   try {
     const jobs = [];
     const slot = d.toISOString().slice(0, 16).replace(/[-:T]/g, '');
-    if ((await kvGet(env, 'camp_paused')) !== 'true') jobs.push(startAgent(env, 'camp_tick', slot));
+    if ((await kvGet(env, 'camp_paused')) !== 'true') { jobs.push(startAgent(env, 'camp_tick', slot)); jobs.push(startAgent(env, 'sim_run', slot)); }
     const today = d.toISOString().slice(0, 10);
     if (d.getUTCHours() >= 20 && (await kvGet(env, 'camp_review_day')) !== today) {
       await kvSet(env, 'camp_review_day', today);
@@ -1758,6 +1760,10 @@ document.querySelectorAll('a[data-id]').forEach(function(a){a.onclick=function()
 }
 
 // One-off (16 Dec): marks from the first three simulations (harsh market, self-set stretch goals) count for 0.5 instead of 2.
+// 18 Dec: the first round starts that evening; $37 had already gone on class papers, so that day's ceiling is $67.
+export async function oneDayCaps(env) {
+  if (!(await kvGet(env, 'camp_daily_cap_usd_2026-12-18'))) await kvSet(env, 'camp_daily_cap_usd_2026-12-18', '67');
+}
 export async function simRecalibrate(env) {
   if ((await kvGet(env, 'camp_sim_recal')) === '1') return false;
   const ids = (await env.DB.prepare(`SELECT DISTINCT student_id FROM camp_results WHERE format = 'sim' AND weight = 2`).all()).results.map(r => r.student_id);
@@ -1793,4 +1799,49 @@ document.getElementById('sum').innerHTML='<div class="cards">'+[['Marks today',(
 var dd={},fm={};d.days.forEach(function(x){(dd[x.d]=dd[x.d]||{})[x.f]=x.n;fm[x.f]=1});var F=Object.keys(fm);var M={};d.marks_day.forEach(function(x){M[x.d]=x.n});
 document.getElementById('days').innerHTML='<h2>Papers finished per day</h2><div class="wrap"><table><tr><th>Day</th>'+F.map(function(f){return '<th class="num">'+e(f)+'</th>'}).join('')+'<th class="num">Papers</th><th class="num">Marks</th></tr>'+Object.keys(dd).sort().reverse().map(function(k){var r=dd[k],t=F.reduce(function(a,f){return a+(r[f]||0)},0);return '<tr><td>'+e(k)+'</td>'+F.map(function(f){return '<td class="num">'+(r[f]||'')+'</td>'}).join('')+'<td class="num"><b>'+t+'</b></td><td class="num">'+(M[k]||0)+'</td></tr>'}).join('')+'</table></div>';
 document.getElementById('roles').innerHTML='<h2>Each candidate</h2>'+Object.keys(d.areas).map(function(a){return '<h3>'+e(a)+'</h3>'+d.areas[a].map(function(r){var R=d.roles[r];if(!R)return '';var low=R.candidates.filter(function(c){return c.week<10&&c.status!=='live'}).length;return '<details><summary>'+e(R.title)+' <span class="sub">· today '+R.candidates.reduce(function(s,c){return s+c.today},0)+' marks · this week '+R.candidates.reduce(function(s,c){return s+c.week},0)+(low?' · '+low+' under 10 this week':'')+'</span></summary><div class="wrap"><table><tr><th>Candidate</th><th class="num">Today</th><th class="num">7 days</th><th class="num">Total</th><th class="num">Exams</th><th class="num">Cases</th><th class="num">Role-plays</th><th class="num">Sims</th><th>Last marked</th></tr>'+R.candidates.map(function(c){return '<tr><td>'+e(c.name)+(c.status==='live'?' <span class="tag live">live</span>':'')+'<div class="sub small">joined '+e(c.joined)+'</div></td><td class="num">'+c.today+'</td><td class="num">'+c.week+'</td><td class="num"><b>'+c.total+'</b></td><td class="num">'+c.exams+'</td><td class="num">'+c.cases+'</td><td class="num">'+c.roleplays+'</td><td class="num">'+c.sims+'</td><td class="sub">'+(c.last?e(c.last.slice(5,16).replace('T',' ')):'–')+'</td></tr>'}).join('')+'</table></div></details>'}).join('')}).join('');});`);
+}
+
+// ---------- the simulation runner (18 Dec: "Do they really need an hour? Can it not go faster?") ----------
+// Simulations used to move one stage per 30-minute camp run (a quarter took an hour). This runner owns them instead: every 3 minutes it
+// collects finished batches and sends the next stage, still through the half-price Batch API, so a quarter takes roughly 5-10 minutes.
+// The cron starts one runner per 30-minute slot; each loops for up to ~27 minutes, so two never overlap.
+export async function simStep(env) {
+  const out = { ingested: 0, submitted: 0, waiting: 0 };
+  const list = JSON.parse(await kvGet(env, 'camp_sim_batches') || '[]');
+  const keep = [];
+  for (const bt of list) {
+    let info;
+    try { info = await batchGet(env, bt.id); } catch { keep.push(bt); continue; }
+    if (info.processing_status !== 'ended') { keep.push(bt); out.waiting++; continue; }
+    if (info.results_url) out.ingested += await ingestSims(env, bt.id, info.results_url);
+    // Anything the batch didn't answer goes back a stage.
+    await env.DB.prepare(`UPDATE camp_sims SET stage = CASE stage WHEN 'briefing' THEN 'brief' WHEN 'deciding' THEN 'decide' WHEN 'resolving' THEN 'resolve' WHEN 'scoring' THEN 'score' ELSE stage END, batch_id = NULL, tries = tries + 1 WHERE batch_id = ?`).bind(bt.id).run();
+  }
+  await kvSet(env, 'camp_sim_batches', JSON.stringify(keep));
+  await ensureSims(env);
+  const b = await campBudget(env);
+  const sims = b.ok ? await simReady(env) : [];
+  const requests = [], ready = [];
+  for (const sim of sims) { try { const r = await simRequests(env, sim); if (r.length) { requests.push(...r); ready.push(sim); } } catch (e) { await env.DB.prepare(`UPDATE camp_sims SET stage = 'failed', error = ? WHERE id = ?`).bind(String(e).slice(0, 300), sim.id).run(); } }
+  if (requests.length) {
+    const bt = await batchCreate(env, requests);
+    await env.DB.batch(ready.map(sim => env.DB.prepare(`UPDATE camp_sims SET stage = ?, batch_id = ?, updated_at = ? WHERE id = ?`).bind(SIM_WAIT[sim.stage], bt.id, now(), sim.id)));
+    keep.push({ id: bt.id, at: now(), n: requests.length });
+    await kvSet(env, 'camp_sim_batches', JSON.stringify(keep));
+    out.submitted = requests.length;
+  }
+  const active = num(await env.DB.prepare(`SELECT count(*) n FROM camp_sims WHERE stage IN ${activeSimStages}`).first('n'));
+  out.idle = !active && !keep.length;
+  out.budget_ok = b.ok;
+  return out;
+}
+export async function runSimRunner(env, step) {
+  const log = [];
+  for (let i = 0; i < 9; i++) {
+    const r = await step.do(`sim step ${i}`, { retries: { limit: 1, delay: '30 seconds' } }, async () => simStep(env));
+    if (r.ingested || r.submitted) log.push(`${i}: in ${r.ingested}, out ${r.submitted}`);
+    if (r.idle || (!r.budget_ok && !r.waiting)) break;
+    if (i < 8) await step.sleep(`wait ${i}`, '3 minutes');
+  }
+  return { final: log.join('; ') || 'nothing to do' };
 }
