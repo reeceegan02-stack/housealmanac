@@ -230,8 +230,10 @@ export async function campBudget(env) {
   // is now need-based (see planJobs), so the ceiling no longer starves anyone.
   // Reece, 18 Dec 17:05: "increase the limit as I want them to do a full simulation and the tests after every day": $30 a day (a full
   // round of five simulations plus tests is estimated at about $25). A one-day override (KV camp_daily_cap_usd_<date>) wins.
-  const dailyCap = num(await kvGet(env, `camp_daily_cap_usd_${day()}`)) || num(await kvGet(env, 'camp_daily_cap_usd')) || 30;
-  const today = Math.max(0, Math.min(dailyCap, (allowance - campM + campD) / daysLeft));
+  const dayOverride = num(await kvGet(env, `camp_daily_cap_usd_${day()}`));
+  const dailyCap = dayOverride || num(await kvGet(env, 'camp_daily_cap_usd')) || 30;
+  // A one-day override is Reece's yes for that day: it beats the even spread, but never the month's allowance.
+  const today = Math.max(0, dayOverride ? Math.min(dayOverride, allowance - campM + campD) : Math.min(dailyCap, (allowance - campM + campD) / daysLeft));
   const paused = (await kvGet(env, 'camp_paused')) === 'true';
   const ok = !paused && campD < today && ha + campM < orgLimit - safety;
   return { ok, paused, org_limit_usd: orgLimit, cap_usd: cap, ha_month_usd: +ha.toFixed(2), ha_reserve_usd: +haReserve.toFixed(2), allowance_usd: +allowance.toFixed(2), camp_month_usd: +campM.toFixed(2), camp_today_usd: +campD.toFixed(2), today_budget_usd: +today.toFixed(2) };
