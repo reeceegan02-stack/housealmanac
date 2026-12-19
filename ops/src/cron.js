@@ -32,7 +32,7 @@ export async function runScheduled(event, env) {
   jobs.push(companyCron(env, d, startAgent)); // the team: heads 06:00, FD 06:30, MD 07:00 UTC, with catch-up (replaces the old ops and growth agents)
   jobs.push(investorPlanCron(env, d, startAgent)); // a 3/6/12-month plan when Reece asks for one (company.js INVESTOR_PLAN_REQUEST)
   jobs.push(investorRepliesCron(env, d, startAgent)); // Reece's emails to the MD/FD that weren't answered yet (inbox.js starts them at once)
-  jobs.push(import('./camp.js').then(c => c.campCron(env, d, startAgent))); // the agent training camp: lessons round the clock within its budget, the evening class review
+  // Agent training camp CLOSED 19 Dec 2026 (Reece: close it down and cancel its costs). campCron is no longer scheduled; do not re-enable.
   // Improvement review every evening (Reece: "always looking"); the Monday and Thursday code sessions ship it. If there's no
   // report from the last 26 hours (a run failed, or none yet), try again at most every 3 hours, at any time of day.
   jobs.push((async () => {

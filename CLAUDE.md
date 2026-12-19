@@ -274,7 +274,11 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   Investor plan on request: Reece asked 13 Dec for a 3/6/12-month plan from the MD and FD. company.js INVESTOR_PLAN_REQUEST (a timestamp)
   makes the cron run runInvestorPlan once: the FD files the numbers (KV investor_plan_fd), the MD emails the plan (email_investor kind
   investor_plan). For a new request, set a new timestamp and deploy.
-- **Agent training camp (14 Dec 2026, `ops/src/camp.js`).** Reece: "a camp which runs 24/7 training agents from online teaching ... a class
+- **Agent training camp: CLOSED 19 Dec 2026 (Reece: "close down the agent trainer and cancel any costs").** cron.js no longer runs campCron,
+  so no camp ticks, papers, simulations, swaps, reviews or interviews run and it spends nothing. Do not re-enable it or build on it; the
+  history below is kept for reference only (camp.js, its pages and KV/D1 data are left in place until a cleanup removes them).
+  RBC OS, which read /camp/playbook, was also closed on 19 Dec.
+- (Closed) **Agent training camp (14 Dec 2026, `ops/src/camp.js`).** Reece: "a camp which runs 24/7 training agents from online teaching ... a class
   reviewer ... highlight to me any special talent"; then "constant tests ... short tests and long tests and harder and easier ... before they
   get promoted they will have to do an interview with me"; budget "maybe a £1k a month"; "optimising everything so we don't need as many credits".
   Tracks: House Almanac md/fd/sales/marketing/website/ops and RBC OS pa/monthend/compliance/growth; 36 candidates (3 per role with different
