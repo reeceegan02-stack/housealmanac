@@ -228,6 +228,14 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   Each run first re-checks up to 60 `unverified` agencies (free; 3 tries, 3 days apart; prospects.verify_*), then searches new AREAS (184; the first 84
   ran out about 14 Dec). A weekday with no first emails by 17:00 UTC → company_alerts + event outreach_zero_day. Cold email that isn't to an agency is refused
   (outbox.js coldEmailAllowed). Emails sent as "Reece Egan-Sheath | House Almanac" carry no Christmas or voucher line. Tests: test/outreach.test.mjs.
+- **Personal emails to engaged agencies (21 Dec 2026, `ops/src/personal.js`)**: Sales' tool personal_agency_email sends ONE email per engaged
+  agency ever, by ref (E1...): Sales writes the opening, code adds the MD-approved ask (next completion's buyer address → free proof → £75 framed /
+  £39 unframed on approval; AGENCY10 only after a paid order). Guards: engaged status, Ltd/LLP on record, nothing from us in 3 days, 7 a day,
+  openingProblem() (no AI, Christmas, invoices/terms, links, discounts or unentitled prices). email_sent tag 'personal' (never counted as first
+  email or follow-up) + event agency_personal_email; results in scorecard sales.personal_emails (experiment personal-ask-1, judge 15 Jan).
+  Sales' brief carries each engaged agency's email history (agencyHistories: our email_sent events + their emails read from the FILES mail-* archive).
+  Also 21 Dec: website.web_orders_7d counts site checkouts only (source stripe; agency /pay-link payments are agency_email_link_orders_7d);
+  sales.mail_auth = daily SPF/DKIM/DMARC check over DNS-over-HTTPS (verify.js mailAuth, KV mail_auth).
 - **Public snapshot**: status.js strips agency names from everything but the camp section (agencyNameRe). New: website.buy_clicks_7d, outreach.emails_by_day,
   address_checks, areas, zero_days. Revenue counts office samples only when paid for (the £30 framing).
 - **Checking the live site from a cloud session**: run the GitHub Action "Live site check" (site-check.yml): it clicks every buy button on the
