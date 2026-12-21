@@ -76,3 +76,32 @@ export async function checkPublished(website, email, fetcher = fetch) {
   }
   return alt ? { ok: false, alt, page: altPage } : { ok: false, reason: reached ? 'not_on_site' : 'unreachable' };
 }
+
+// Action #25 (21 Dec): SPF, DKIM and DMARC for the sending domain, read over DNS-over-HTTPS once a day (KV mail_auth) for the
+// Sales scorecard. A session can't do DNS lookups (sandbox), so the worker reports it. Cloudflare Email Service signs with DKIM
+// under the cf-bounce selector; any other selector found is listed too.
+export async function mailAuth(env, { fetcher = fetch, domain = 'housealmanac.co.uk' } = {}) {
+  const { kvGet, kvSet } = await import('./util.js');
+  const cached = env?.DB ? await kvGet(env, 'mail_auth') : null;
+  if (cached) { try { const c = JSON.parse(cached); if (Date.parse(c.at) > Date.now() - 86400e3) return c; } catch { /* refresh */ } }
+  const txt = async (name) => {
+    const r = await fetcher(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=TXT`, { headers: { accept: 'application/dns-json' } });
+    if (!r.ok) throw new Error(`DNS ${r.status}`);
+    return ((await r.json()).Answer || []).filter(a => a.type === 16).map(a => String(a.data).replace(/^"|"$/g, '').replace(/"\s*"/g, ''));
+  };
+  const out = { at: new Date().toISOString(), domain };
+  try {
+    const spf = (await txt(domain)).filter(t => /^v=spf1/i.test(t));
+    out.spf = spf.length === 1 ? { ok: true, record: spf[0].slice(0, 200) } : { ok: false, note: spf.length ? 'more than one SPF record' : 'no SPF record' };
+    const dmarc = (await txt(`_dmarc.${domain}`)).filter(t => /^v=DMARC1/i.test(t));
+    out.dmarc = dmarc.length ? { ok: true, policy: (dmarc[0].match(/;\s*p=(\w+)/i) || [])[1] || 'none', record: dmarc[0].slice(0, 200) } : { ok: false, note: 'no DMARC record' };
+    const dkim = [];
+    for (const sel of ['cf-bounce', 'cf2024-1', 'resend', 'google', 'default']) {
+      const r = (await txt(`${sel}._domainkey.${domain}`).catch(() => [])).filter(t => /p=/i.test(t));
+      if (r.length) dkim.push(sel);
+    }
+    out.dkim = dkim.length ? { ok: true, selectors: dkim } : { ok: false, note: 'no DKIM key at the usual selectors (cf-bounce, cf2024-1, default)' };
+  } catch (e) { out.error = String(e.message).slice(0, 120); }
+  if (env?.DB && !out.error) await kvSet(env, 'mail_auth', JSON.stringify(out));
+  return out;
+}

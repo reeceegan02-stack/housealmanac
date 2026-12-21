@@ -27,6 +27,8 @@ import { KB } from './kb.js';
 import { startOrderWorkflow } from './orders.js';
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
 import { FOLLOWUPS_PER_DAY } from './outreach.js';
+import { hasLegalForm, mailAuth } from './verify.js';
+import { agencyHistories, sendPersonalAgencyEmail, personalResults, PERSONAL_PER_DAY } from './personal.js';
 
 export const BUDGET_GBP = 2000;           // Reece's investment, all-in (9 Nov 2026)
 export const CLAUDE_MONTHLY_LIMIT_USD = 200; // org monthly spend limit in the Claude Console (every API call fails above it)
@@ -102,7 +104,10 @@ export async function scorecard(env) {
   const stripeClicks7 = clicks7.filter(c => String(c.target).startsWith('stripe-')).reduce((t, c) => t + (c.n || 0), 0);
   const checkouts7 = { n: (formCheckouts7.n || 0) + stripeClicks7 };
   const checkoutErr7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout_error' AND at >= ?`, s7);
-  const webPaid7 = await one(`SELECT count(*) n FROM orders WHERE ${paidWhere} AND source NOT IN ('etsy', 'voucher') AND created_at >= ?`, s7);
+  // Action #49 (21 Dec): only website checkouts (source 'stripe': order form and the site's payment links) are web orders. Agency
+  // payments come from /pay links in emails (agent-paid, partner-paid, agent-sample: the £30 framing of HA-1Q2X5E on 15 Dec), never the site.
+  const webPaid7 = await one(`SELECT count(*) n FROM orders WHERE ${paidWhere} AND source = 'stripe' AND created_at >= ?`, s7);
+  const emailLinkPaid7 = await one(`SELECT count(*) n FROM orders WHERE ${paidWhere} AND source IN ('agent-paid', 'partner-paid', 'agent-sample') AND created_at >= ?`, s7);
   const topPages = await all(`SELECT path, sum(n) views FROM page_views WHERE day >= ? GROUP BY path ORDER BY views DESC LIMIT 6`, s7.slice(0, 10));
 
   // Operations
@@ -135,10 +140,12 @@ export async function scorecard(env) {
       samples_total: samples.n || 0, paying_agencies: payingAgencies, unverified_found: pros.unverified || 0, ready_to_email: pros.new || 0, // unverified are never emailed until their address is confirmed on their own site
       address_checks_7d: recheck7,
       email_test: await emailTestResults(env).catch(() => null),
+      personal_emails: await personalResults(env).catch(() => null),
+      mail_auth: await mailAuth(env).then(({ at, spf, dkim, dmarc, error }) => ({ at, spf: spf?.ok ?? null, dkim: dkim?.ok ? dkim.selectors : false, dmarc: dmarc?.ok ? dmarc.policy : false, error })).catch(e => ({ error: e.message })), // action #25: SPF/DKIM/DMARC, checked daily // one-to-one asks to engaged agencies (personal.js, from 21 Dec)
     },
     marketing: { google_ads: ads, etsy_views_7d: etsyViews7, etsy_favourites_7d: etsyFavs7, etsy_orders_30d: etsyOrders30.n || 0, etsy_listings: etsyNow.length,
       etsy_ads_note: 'Etsy Ads were paused in Shop Manager on 14 Dec (action 7: US$57.90 in 30 days, 62 clicks, 1 refunded order). Spend to 13 Dec is in the ledger. Its screens can only be read in a browser' },
-    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0, web_orders_7d: webPaid7.n || 0, top_pages_7d: topPages },
+    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0, web_orders_7d: webPaid7.n || 0, agency_email_link_orders_7d: emailLinkPaid7.n || 0, top_pages_7d: topPages },
     ops: { stuck_over_3h: stuck.n || 0, needs_attention: attention.n || 0, escalations_to_reece_7d: escal7.n || 0, agent_errors_7d: agentErr7.n || 0, agent_errors_2d: agentErr2.n || 0, last_agent_error_at: agentErrLast.at || null,
       other_errors_7d: errors7.n || 0, proof_check_failures_7d: qaFail7.n || 0,
       alerts_open: alertsOpen.n || 0, alerts_open_over_24h: alertsOpen.old || 0, customers_waiting: alertsOpen.customers || 0 },
@@ -203,19 +210,20 @@ async function openAlerts(env, kind) {
 // PRIVATE: it holds agency names. Each gets a reference (E1, E2…) for reports, which end up in the public status issue.
 export async function engagedAgencies(env) {
   const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
-  const rows = await q(`SELECT email, agency, area, status, variant, last_contact, followup_due, notes FROM prospects
+  const rows = await q(`SELECT email, agency, company, area, status, variant, last_contact, followup_due, notes FROM prospects
     WHERE status IN (${POSITIVE.map(() => '?').join(',')}) ORDER BY rowid LIMIT 15`, ...POSITIVE);
   const out = [];
   for (const [i, p] of rows.entries()) {
     const first = await env.DB.prepare(`SELECT min(at) at, count(*) n FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') = ?`).bind(p.email).first();
     const replies = await q(`SELECT at, json_extract(detail, '$.intent') intent FROM events WHERE kind = 'agent_mail' AND json_extract(detail, '$.agency') = ? ORDER BY id DESC LIMIT 5`, p.agency || '');
     const orders = await q(`SELECT id, source, status, product, created_at FROM orders WHERE email = ? AND source LIKE 'agent%' ORDER BY created_at DESC LIMIT 5`, p.email);
-    out.push({ ref: `E${i + 1}`, agency: p.agency, town: p.area, status: p.status, variant: p.variant || null,
+    out.push({ ref: `E${i + 1}`, email: p.email, agency: p.agency, town: p.area, status: p.status, variant: p.variant || null, ltd_or_llp_on_record: hasLegalForm(p),
       first_emailed: first?.at ? first.at.slice(0, 10) : null, our_emails: first?.n || 0, last_contact: p.last_contact ? String(p.last_contact).slice(0, 10) : null,
       follow_up_due: p.followup_due ? String(p.followup_due).slice(0, 10) : null,
       replies: replies.map(r => ({ at: String(r.at).slice(0, 10), intent: r.intent })),
       prints: orders.map(o => ({ order: o.id, kind: o.source, status: o.status, product: o.product, at: String(o.created_at || '').slice(0, 10) })),
-      notes: String(p.notes || '').slice(0, 200) });
+      notes: String(p.notes || '').slice(0, 200),
+      personal_email_sent: (await env.DB.prepare(`SELECT substr(min(at), 1, 10) at FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.tag') = 'personal' AND lower(json_extract(detail, '$.to')) LIKE ?`).bind('%@' + String(p.email).split('@')[1].toLowerCase()).first())?.at || null });
   }
   return out;
 }
@@ -360,6 +368,14 @@ const TOOLS = {
     async run(env, { alert_id, note }, ctx) {
       const r = await env.DB.prepare(`UPDATE company_alerts SET status = 'resolved', handled_at = ?, handled_by = ?, reply = ? WHERE id = ? AND status = 'open'`).bind(new Date().toISOString(), ctx.role, S(note, 400), alert_id).run();
       return r.meta?.changes ? `Alert ${alert_id} resolved.` : 'No such open alert.';
+    },
+  },
+  personal_agency_email: {
+    def: { name: 'personal_agency_email', description: `Send ONE personal email to an engaged agency (by ref, E1...), once per agency ever, at most ${PERSONAL_PER_DAY} a day. You write only the opening (1-3 sentences: thank them for the office print, or answer the question they asked, factually from published terms). Code adds "Hello," before it and, after it, the MD-approved ask: reply with the next completion's buyer address and message, we email a free proof, they pay only on approval (£75 framed or £39 unframed, delivered to the branch; AGENCY10 only if they have paid before), then the sign-off. Rejected if: not engaged, no Ltd/LLP on record, we emailed them in the last 3 days, or the opening mentions AI, Christmas, invoices/terms, links, discounts or a price they aren't entitled to.`,
+      input_schema: { type: 'object', required: ['ref', 'opening'], properties: { ref: { type: 'string', description: 'E1, E2...' }, opening: { type: 'string', description: 'plain text, no greeting or sign-off' } } } },
+    async run(env, a, ctx) {
+      const agencies = ctx.engaged || await engagedAgencies(env);
+      return sendPersonalAgencyEmail(env, a, { agencies, by: ctx.role });
     },
   },
   submit_plan_numbers: {
@@ -583,13 +599,15 @@ FD's budget plan: ${JSON.stringify(plan)}`;
 
   if (role === 'sales') {
     const engagedList = await engagedAgencies(env).catch(() => []);
-    return runRole(env, role, { model: MODELS.fast, tools: ['set_outreach_volume', 'update_action', 'request_rd', 'submit_report'],
+    const histories = await agencyHistories(env, engagedList).catch(e => [{ error: e.message }]);
+    return runRole(env, role, { model: MODELS.fast, ctxExtra: { engaged: engagedList }, maxTurns: 12, tools: ['set_outreach_volume', 'personal_agency_email', 'update_action', 'request_rd', 'submit_report'],
       system: `You are the ${TITLES.sales}. ${RULES}`,
       prompt: `${head}
 Your numbers: ${JSON.stringify(card.sales)}
-The engaged agencies, with variant, dates, replies and the prints made for them (PRIVATE: in reports, actions and requests refer to them only by ref, e.g. "E2", never by name or town): ${JSON.stringify(engagedList).slice(0, 7000)}
+The engaged agencies, with variant, dates, replies and the prints made for them (PRIVATE: in reports, actions and requests refer to them only by ref, e.g. "E2", never by name or town): ${JSON.stringify(engagedList.map(({ email, ...rest }) => rest)).slice(0, 7000)}
+Their email history (PRIVATE; our emails: date, subject, kind; their emails: date and text, read from the inbox archive): ${JSON.stringify(histories).slice(0, 12000)}
 ${common}
-Your job: get estate agencies replying and paying. Check emails went out every weekday (weekdays_without_outreach_7d must be 0; if not, say why and what fixes it). Read the email test (versions A/B/C; don't call a winner before 100 first emails per version unless one is clearly harmful). Adjust daily volume within the FD's cap if replies or bounces justify it. If an email, follow-up or offer should change, ask R&D with the exact change and the number it should move.
+Your job: get estate agencies replying and paying. Check emails went out every weekday (weekdays_without_outreach_7d must be 0; if not, say why and what fixes it). Read the email test (versions A/B/C; don't call a winner before 100 first emails per version unless one is clearly harmful). Adjust daily volume within the FD's cap if replies or bounces justify it. Personal emails (personal_agency_email, test ${'personal-ask-1'}): each engaged agency gets one, ever, at least 3 days after our last email to them; read their history first and, where they asked something we never answered, answer it in the opening. Report which refs you sent to and which were held and why. If an email, follow-up or offer should change, ask R&D with the exact change and the number it should move.
 ${finish}` });
   }
   if (role === 'marketing') {
@@ -633,7 +651,7 @@ Finance numbers: ${JSON.stringify(card.finance)}
 Cost drivers: agency outreach about $0.50 of Claude credit per new agency; orders about $0.30 each; the team's daily checks about $0.60 a day. Google Ads is capped at £${ADS_CAP_GBP} in total to 23 Dec; Etsy Ads have been paused since 14 Dec. Follow-ups are templates: no Claude cost, and at most ${FOLLOWUPS_PER_DAY} a day. Free unframed agency samples £21.66 each (6 left). Claude credit tops itself up by $60 when low (auto-reload), so the limit that matters is the $200 Claude monthly spend limit: above it every call fails, including customer orders, until the 1st.
 The ledger, line by line (business/ledger.csv, newest first; type cost, commitment or refund): ${JSON.stringify(await ledgerLines(env)).slice(0, 9000)}
 Sales so far: ${JSON.stringify({ paid_orders: card.finance.paid_orders, revenue_gbp: card.finance.revenue_gbp, agencies_engaged: card.sales.agencies_engaged_total, paying_agencies: card.sales.paying_agencies })}
-Engaged agencies by ref (same refs as Sales uses): ${JSON.stringify((await engagedAgencies(env).catch(() => [])).map(({ agency, town, notes, ...rest }) => rest)).slice(0, 4000)}
+Engaged agencies by ref (same refs as Sales uses): ${JSON.stringify((await engagedAgencies(env).catch(() => [])).map(({ agency, town, notes, email, ...rest }) => rest)).slice(0, 4000)}
 ${common}
 Your job: keep the company inside the £2,000 and the Claude limit while giving the team the most it can usefully spend. Set the budget plan (set_budget_plan) every day: the most new agencies a weekday the Claude money allows for the rest of the month (keep at least $30 of the $200 for orders and the inbox), and planned spend by channel. Forecast when the £2,000 runs out at this burn. If the company will need more than the £2,000, say so plainly in your report with the amount and date; the MD decides whether to ask the investor. Flag spend that isn't earning its keep.
 ${finish}` });
@@ -790,7 +808,7 @@ FD budget plan: ${JSON.stringify(plan)}`;
   // The FD's numbers: reuse today's if there are any (the deck must match the numbers already given), else work them out.
   const prevFd = JSON.parse(await kvGet(env, 'investor_plan_fd') || 'null');
   let fd = prevFd && Date.parse(prevFd.at) > Date.now() - 24 * 3600e3 ? prevFd.plan : '';
-  if (!fd) {
+  for (let tryNo = 0; !String(fd || '').trim() && tryNo < 2; tryNo++) { // 13 Dec: an empty reply (thinking used the whole budget) broke the plan twice, so retry once
     fd = (await claude(env, { model: MODELS.research, maxTokens: 16000, system: `You are the ${TITLES.fd}. ${RULES}`,
       messages: [{ role: 'user', content: `The investor has asked for a 3, 6 and 12-month plan. Build the financial side for the MD, from the evidence, not hope.
 Facts: ${PLAN_FACTS}
@@ -803,7 +821,7 @@ Write it as plain text (no preamble):
 4. Whether £2,000 is enough in each case, and if not, how much more and by when.
 5. Decision gates: the numbers at which a channel should be stopped, held or scaled.
 Be honest: if the downside is that the business doesn't find buyers, say when the money would run out.` }] })).text;
-    await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(fd).slice(0, 12000) }));
+    if (String(fd || '').trim()) await kvSet(env, 'investor_plan_fd', JSON.stringify({ at: new Date().toISOString(), plan: String(fd).slice(0, 12000) }));
   }
   await stage(`FD numbers ready (${String(fd || '').length} characters${fd === prevFd?.plan ? ', reused' : ''})`);
   const prevMd = JSON.parse(await kvGet(env, 'investor_last') || 'null');

@@ -99,3 +99,65 @@ const snap = await st.buildStatus({ ...env, ANTHROPIC_API_KEY: '', FILES: { get:
 assert.ok(!JSON.stringify(snap).includes('Larkspur'), 'not in the snapshot');
 assert.ok(snap.outreach.emails_by_day && snap.outreach.areas.total === o.AREAS.length && snap.company.scorecard, JSON.stringify(snap.company).slice(0, 300));
 console.log('outreach tests passed');
+
+// ---------- personal emails to engaged agencies (personal.js, 21 Dec) ----------
+{
+  const { openingProblem, personalEmail } = await import('../src/personal.js');
+  const ok = 'Thank you for hanging the office print in the window, it was lovely to hear it went down well with your team.';
+  assert.equal(openingProblem(ok), null, 'a plain thank-you passes');
+  assert.match(openingProblem('Thanks!'), /opening/);
+  assert.match(openingProblem(ok + ' Our AI does the research.'), /AI/);
+  assert.match(openingProblem(ok + ' It can still arrive before Christmas.'), /Christmas/);
+  assert.match(openingProblem(ok + ' We can invoice you monthly.'), /up front/);
+  assert.match(openingProblem(ok + ' See https://housealmanac.co.uk/agents'), /links/);
+  assert.match(openingProblem('Hi Sam, ' + ok), /greeting/);
+  assert.match(openingProblem(ok + ' Use AGENCY10 for £10 off.'), /AGENCY10|discount/);
+  assert.equal(openingProblem(ok + ' As before, AGENCY10 still applies.', { paying: true }), null, 'AGENCY10 after a paid order');
+  assert.match(openingProblem(ok + ' Framed prints are £50.'), /£50/);
+  assert.match(openingProblem(ok + ' Framing is £30.'), /£30/, '£30 framing only while their office sample offer is open');
+  assert.equal(openingProblem(ok + ' Framing your office print is still £30.', { sampleOffer: true }), null);
+  assert.equal(openingProblem(ok + ' To answer your question: £75 framed, or £39 unframed, paid when you approve the proof.'), null);
+  const e = personalEmail({ agency: 'Example Homes', opening: ok, paying: false, unframed: true });
+  assert.match(e.text, /^Hello,\n\nThank you/);
+  assert.match(e.text, /£75 framed.*£39 as an unframed A3/s);
+  assert.doesNotMatch(e.text, /AGENCY10|Christmas|http/);
+  assert.match(e.text, /Best wishes,\nReece\nHouse Almanac$/);
+  assert.match(personalEmail({ agency: 'X', opening: ok, paying: true }).text, /AGENCY10 takes £10 off/);
+  assert.doesNotMatch(e.subject, /^(Re: )?(The history of|A completion gift)/, 'never counted as a first email or follow-up');
+}
+
+// ---------- SPF, DKIM and DMARC (verify.js mailAuth, action 25) ----------
+{
+  const { mailAuth } = await import('../src/verify.js');
+  const dns = { 'housealmanac.co.uk': ['"v=spf1 include:_spf.mx.cloudflare.net ~all"'], '_dmarc.housealmanac.co.uk': ['"v=DMARC1; p=none; rua=mailto:x@y"'], 'cf-bounce._domainkey.housealmanac.co.uk': ['"v=DKIM1; k=rsa; p=MIIB"'] };
+  const fetcher = async (url) => { const n = new URL(url).searchParams.get('name'); return new Response(JSON.stringify({ Answer: (dns[n] || []).map(data => ({ type: 16, data })) })); };
+  const r = await mailAuth({}, { fetcher });
+  assert.equal(r.spf.ok, true); assert.equal(r.dmarc.policy, 'none'); assert.deepEqual(r.dkim.selectors, ['cf-bounce']);
+  const none = await mailAuth({}, { fetcher: async () => new Response(JSON.stringify({})) });
+  assert.equal(none.spf.ok, false); assert.equal(none.dmarc.ok, false); assert.equal(none.dkim.ok, false);
+}
+console.log('personal email and mail auth tests passed');
+
+// ---------- personal send: guards (engaged, Ltd/LLP, once ever, 3 days quiet) ----------
+{
+  const { sendPersonalAgencyEmail } = await import('../src/personal.js');
+  add('hello@warm.co.uk', 'interested', { agency: 'Warm Homes', company: 'Warm Homes Ltd' });
+  add('hi@nolegal.co.uk', 'replied', { agency: 'No Legal', company: 'No Legal & Co' });
+  add('x@recent.co.uk', 'interested', { agency: 'Recent', company: 'Recent LLP' });
+  await logEvent(env, null, 'email_sent', { to: 'x@recent.co.uk', subject: 'Re: The history of Sample Street', tag: 'follow' });
+  const agencies = [{ ref: 'E1', email: 'hello@warm.co.uk' }, { ref: 'E2', email: 'hi@nolegal.co.uk' }, { ref: 'E3', email: 'x@recent.co.uk' }];
+  const opening = 'Thank you for your reply about the office print, it was good to hear from you.';
+  const before = mails.length;
+  assert.match(await sendPersonalAgencyEmail(env, { ref: 'E2', opening }, { agencies, by: 'sales' }), /Held: E2 has no Ltd\/LLP/);
+  assert.match(await sendPersonalAgencyEmail(env, { ref: 'E3', opening }, { agencies, by: 'sales' }), /Too soon/);
+  assert.match(await sendPersonalAgencyEmail(env, { ref: 'E9', opening }, { agencies, by: 'sales' }), /No engaged agency/);
+  assert.match(await sendPersonalAgencyEmail(env, { ref: 'e1', opening: opening + ' Our AI helps.' }, { agencies, by: 'sales' }), /Rejected/);
+  assert.match(await sendPersonalAgencyEmail(env, { ref: 'e1', opening }, { agencies, by: 'sales' }), /^Sent to E1/);
+  assert.equal(mails.length, before + 1); assert.equal(mails.at(-1).to, 'hello@warm.co.uk'); assert.match(mails.at(-1).text, /free proof/);
+  assert.match(await sendPersonalAgencyEmail(env, { ref: 'E1', opening }, { agencies, by: 'sales' }), /already had its personal email/);
+  const { FIRST_SQL, FOLLOW_SQL } = await import('../src/variants.js');
+  assert.equal(sql.prepare(`SELECT count(*) n FROM events WHERE kind = 'email_sent' AND json_extract(detail, '$.to') = 'hello@warm.co.uk' AND (${FIRST_SQL} OR ${FOLLOW_SQL})`).get().n, 0, 'not counted as outreach');
+  const { personalResults } = await import('../src/personal.js');
+  assert.equal((await personalResults(env)).sent, 1);
+}
+console.log('personal send tests passed');
