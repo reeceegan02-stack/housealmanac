@@ -2,6 +2,7 @@
 import puppeteer from '@cloudflare/puppeteer';
 import { frameMap, tilesNeeded, MM } from './compose.js';
 import { bytesToBase64 } from './util.js';
+import { measureMaps } from './mapcheck.js';
 
 const UA = 'HouseAlmanac/1.0 (+https://housealmanac.co.uk; hello@housealmanac.co.uk)';
 const W = 1123, H = 1588; // CSS px for 297 x 420 mm
@@ -45,6 +46,7 @@ export async function renderPrint(env, html) {
     });
     const full = await page.screenshot({ type: 'jpeg', quality: 92, clip: { x: 0, y: 0, width: W, height: H - 0.4 } });
     await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
+    const blank = await measureMaps(page);
     await page.evaluate(() => {
       const d = document.createElement('div');
       d.textContent = 'PROOF';
@@ -52,8 +54,9 @@ export async function renderPrint(env, html) {
       document.body.appendChild(d);
     });
     const proof = await page.screenshot({ type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: W, height: H } });
-    return { full: new Uint8Array(full), proof: new Uint8Array(proof), fit, images };
+    return { full: new Uint8Array(full), proof: new Uint8Array(proof), fit, images, blank };
   } finally {
     await browser.close();
   }
 }
+

@@ -113,7 +113,7 @@ export function composeThenNow({ data, geo, lines, histLayer, histAlts = [], tod
   return `${head(theme, data.title)}
 ${top(data)}
 <div class="abs era" style="left:16mm;top:54.5mm">Then<small>${esc(data.then_label || 'Ordnance Survey, around 1900')}</small></div>
-<div class="abs map" style="left:16mm;top:62mm;width:265mm;height:146mm">${then}${hl(13, 40)}</div>
+<div class="abs map" data-mapcheck="then" style="left:16mm;top:62mm;width:265mm;height:146mm">${then}${hl(13, 40)}</div>
 <div class="abs cap" style="left:16mm;top:209.6mm;width:265mm">${capHtml(data.hero_caption, 'acc')}</div>
 
 <div class="abs era" style="left:16mm;top:217mm">Now<small>${esc(data.now_label || `The same streets, ${year}`)}</small></div>
@@ -137,7 +137,7 @@ export function composeTrio({ data, places, style, message }) {
     const ring = homeMarker({ homeLat: p.geo.lat, homeLon: p.geo.lon, ...frame, boxW: box.w, boxH: box.h, r: 30 });
     return `<div class="abs" style="left:16mm;top:${y}mm;width:265mm;display:flex;justify-content:space-between;align-items:baseline">
   <div class="eyebrow">${esc(p.label || '')}</div><div class="yr">${esc(p.year || '')}</div></div>
-<div class="abs map" style="left:16mm;top:${y + 6}mm;width:265mm;height:80mm">${maps}${ring}</div>
+<div class="abs map" data-mapcheck="place${i + 1}" style="left:16mm;top:${y + 6}mm;width:265mm;height:80mm">${maps}${ring}</div>
 <div class="abs fitbox" style="left:16mm;top:${y + 88.5}mm;width:265mm;height:14.5mm;overflow:hidden">
   <div class="place fitme">${esc(p.name || '')}</div>
   <div class="note fitme" style="margin-top:1mm">${esc(p.caption || '')}</div>

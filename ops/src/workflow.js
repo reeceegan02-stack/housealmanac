@@ -4,9 +4,10 @@ import { NonRetryableError } from 'cloudflare:workflows';
 import { ensureSchema, getOrder, updateOrder, logEvent, randomKey, bytesToBase64, extractJson, BRAND, kvGet } from './util.js';
 import { geocode, streetGeometry, pickNlsLayer, streetSales, nlsCandidates, coverageProblem } from './geo.js';
 import { researchStreet, reviseContent, researchThenNow, researchTrio, reviseEdition } from './research.js';
-import { composeHtml } from './compose.js';
+import { composeHtml, heroFrame, streetInFrame, HERO_BOX } from './compose.js';
 import { composeThenNow, composeTrio, thenNowFrame, THEN_NOW_BOX } from './compose-editions.js';
 import { todayTiles, renderPrint } from './render.js';
+import { BLANK_RETRY_AT, BLANK_BLOCK_AT } from './mapcheck.js';
 import { sendMail, proofEmail, jpegAttachment, digitalEmail } from './mail.js';
 import { editionKey, isDigital, EDITIONS, productLabel } from './products.js';
 import { claude, MODELS } from './claude.js';
@@ -85,19 +86,35 @@ export class OrderWorkflow extends WorkflowEntrypoint {
     const message = (mode === 'revise' && typeof data.message === 'string') ? data.message : order.message;
     if (mode === 'rerender') await step.do('mark rerender', () => updateOrder(env, order.id, { status: 'revising' }));
 
-    const rendered = await step.do(`render v${rev}`, { ...R(2, '1 minute'), timeout: '10 minutes' }, async () => {
+    const rendered = await step.do(`render v${rev}`, { ...R(2, '1 minute'), timeout: '15 minutes' }, async () => {
       const today = edition === 'thenandnow' ? await todayTiles(geo, lines, THEN_NOW_BOX, thenNowFrame(geo, lines)) : await todayTiles(geo, lines);
       const agent = await agentInfo(env, order);
-      const html = edition === 'thenandnow'
-        ? composeThenNow({ data, geo, lines, histLayer: nls.layer, histAlts: nlsCandidates(geo), todayTiles: today, style: order.style, message })
-        : composeHtml({ data, geo, lines, histLayer: nls.layer, histAlts: nlsCandidates(geo), todayTiles: today, sales, style: order.style, message, agent });
-      const r = await renderPrint(env, html);
+      const build = (histLayer) => edition === 'thenandnow'
+        ? composeThenNow({ data, geo, lines, histLayer, histAlts: nlsCandidates(geo), todayTiles: today, style: order.style, message })
+        : composeHtml({ data, geo, lines, histLayer, histAlts: nlsCandidates(geo), todayTiles: today, sales, style: order.style, message, agent });
+      let html = build(nls.layer);
+      let r = await renderPrint(env, html);
+      // Blank historic map (action #80): the 25-inch tiles can load as empty paper. Re-render once with the
+      // six-inch map only (full coverage); keep whichever has less blank map. Still too blank -> checkProof holds it.
+      let blankRetry = null;
+      if (nls.layer && r.blank?.max != null && r.blank.max > BLANK_RETRY_AT) {
+        try {
+          const html2 = build(null);
+          const r2 = await renderPrint(env, html2);
+          const better = r2.blank?.max != null && r2.blank.max < r.blank.max - 0.05;
+          blankRetry = { first: r.blank.max, six_inch_only: r2.blank?.max ?? null, used: better ? 'six_inch_only' : 'first' };
+          if (better) { r = r2; html = html2; }
+        } catch (e) { blankRetry = { first: r.blank.max, error: String(e.message || e).slice(0, 200) }; }
+      }
+      const box = edition === 'thenandnow' ? THEN_NOW_BOX : HERO_BOX;
+      const frameCheck = streetInFrame({ ...(edition === 'thenandnow' ? thenNowFrame(geo, lines) : heroFrame(geo, lines)), boxW: box.w, boxH: box.h }, geo, lines);
       const fileKey = `print-${order.id}-v${rev}-${randomKey(10)}.jpg`;
       const proofKey = `proof-${order.id}-v${rev}-${randomKey(10)}.jpg`;
       await env.FILES.put(fileKey, r.full, { metadata: { type: 'image/jpeg' } });
       await env.FILES.put(proofKey, r.proof, { metadata: { type: 'image/jpeg' } });
       await env.FILES.put(`html-${order.id}-v${rev}`, html.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, ''), { metadata: { type: 'text/html' } });
-      return { fileKey, proofKey, fit: r.fit, images: r.images, osmFailed: today.failed, osmCount: today.count, fullBytes: r.full.length };
+      return { fileKey, proofKey, fit: r.fit, images: r.images, osmFailed: today.failed, osmCount: today.count, fullBytes: r.full.length,
+        blank: r.blank ? { ...r.blank, retry: blankRetry } : null, frame: frameCheck };
     });
 
     return this.finish(step, { order, data, message, rendered, rev, edition, layer: nls.layer, street: geo.street || data.title });
@@ -252,7 +269,7 @@ export class OrderWorkflow extends WorkflowEntrypoint {
       await env.FILES.put(fileKey, r.full, { metadata: { type: 'image/jpeg' } });
       await env.FILES.put(proofKey, r.proof, { metadata: { type: 'image/jpeg' } });
       await env.FILES.put(`html-${order.id}-v${rev}`, html, { metadata: { type: 'text/html' } });
-      return { fileKey, proofKey, fit: r.fit, images: r.images, osmFailed: 0, osmCount: 0, fullBytes: r.full.length };
+      return { fileKey, proofKey, fit: r.fit, images: r.images, osmFailed: 0, osmCount: 0, fullBytes: r.full.length, blank: r.blank || null };
     });
     return this.finish(step, { order, data, message, rendered, rev, edition: 'ourstory', layer: places.map(p => p.layer).join(','), street: data.title });
   }
@@ -272,6 +289,13 @@ export async function checkProof(env, proofBytes, data, message, rendered, stric
   if (rendered.images.broken > Math.max(2, rendered.images.total * 0.05)) blocking.push(`${rendered.images.broken} of ${rendered.images.total} map tiles failed to load`);
   if (rendered.osmFailed > rendered.osmCount * 0.2) blocking.push(`today's map: ${rendered.osmFailed} of ${rendered.osmCount} tiles failed`);
   if (rendered.fit && rendered.fit.story < 0.8) blocking.push('story text had to shrink a lot to fit');
+  // Pixel check of the historic map(s), measured at render time (render.js measureMaps; action #80).
+  const bl = rendered.blank;
+  if (bl && bl.maps) for (const [name, share] of Object.entries(bl.maps)) {
+    if (typeof share === 'number' && share > (bl.block_at ?? BLANK_BLOCK_AT)) blocking.push(`historic map${name === 'hero' ? '' : ' (' + name + ')'} mostly blank: ${Math.round(share * 100)}% of it has no map detail (limit ${Math.round((bl.block_at ?? BLANK_BLOCK_AT) * 100)}%)`);
+  }
+  if (rendered.frame && rendered.frame.house === false) blocking.push('the home is outside the main map');
+  if (rendered.frame && rendered.frame.street === 0) blocking.push('none of the street outline is inside the main map');
   // The vision reply occasionally had no JSON (about 7% of checks up to 23 Nov; still 2 in the week to 7 Dec), and
   // `strict` callers (agent office previews, Etsy orders printed without a customer proof, digital files) then held the
   // order. Since 7 Dec the answer comes back through a forced tool call, so it is always structured; free text is only a

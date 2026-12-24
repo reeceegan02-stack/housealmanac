@@ -127,6 +127,22 @@ export function tileLayer({ lat, lon, z, scale, boxW, boxH, urlFor, filter, altU
   return `<div class="tiles" style="position:absolute;inset:0;filter:${filter}">${imgs.join('')}</div>`;
 }
 
+// How much of the street (and the house) a map frame shows: { house, street } with street = share of the
+// street's points inside the box (null without an outline). Used by the proof check (action #80).
+export function streetInFrame({ lat, lon, z, scale, boxW, boxH }, geo, lines) {
+  const [cx, cy] = project(lat, lon, z);
+  const inside = (pLat, pLon) => {
+    const [px, py] = project(pLat, pLon, z);
+    const x = (px - cx) * scale + boxW / 2, y = (py - cy) * scale + boxH / 2;
+    return x >= 0 && x <= boxW && y >= 0 && y <= boxH;
+  };
+  const pts = (lines || []).flat();
+  return {
+    house: inside(geo.lat, geo.lon),
+    street: pts.length ? Math.round(pts.filter(p => inside(p[0], p[1])).length / pts.length * 100) / 100 : null,
+  };
+}
+
 export function tilesNeeded({ lat, lon, z, scale, boxW, boxH }) {
   const [cx, cy] = project(lat, lon, z);
   const halfW = boxW / 2 / scale, halfH = boxH / 2 / scale;
@@ -215,13 +231,18 @@ function agentBlock(agent) {
     <div style="display:flex;flex-direction:column;align-items:center;gap:1mm;max-width:32mm"><div class="src" style="font-size:5.5pt">With best wishes from</div>${logo}</div>${qr}</div>`;
 }
 
+export const HERO_BOX = { w: 265 * MM, h: 178.2 * MM };
+export function heroFrame(geo, lines) {
+  return frameMap({ lat: geo.lat, lon: geo.lon, lines, boxW: HERO_BOX.w, boxH: HERO_BOX.h, devicePx: 3508 / 1123, maxZoom: 18, minSpan: 820 });
+}
+
 export function composeHtml({ data, geo, lines, histLayer, histAlts = [], todayTiles, sales, style, message, fontScale = 1, agent = null }) {
   const theme = THEMES[normaliseStyle(style)];
-  const heroBox = { w: 265 * MM, h: 178.2 * MM };
+  const heroBox = HERO_BOX;
   const todayBox = { w: 128 * MM, h: 85.3 * MM };
   const dev = 3508 / 1123;
 
-  const hero = frameMap({ lat: geo.lat, lon: geo.lon, lines, boxW: heroBox.w, boxH: heroBox.h, devicePx: dev, maxZoom: 18, minSpan: 820 });
+  const hero = heroFrame(geo, lines);
   const today = todayTiles.frame;
 
   // Backing layer: OS six-inch 2nd edition (1890s-1910s, full GB coverage) under the 25-inch map, so any
@@ -292,7 +313,7 @@ p.body:first-of-type::first-letter{font-family:'Lora',serif;font-weight:700;floa
 <div class="abs sub" style="left:16mm;top:45mm;max-width:170mm">${esc(data.subtitle)}</div>
 <div class="abs cap" style="right:16mm;top:45.5mm;width:80mm;text-align:right;font-size:7pt">${esc(data.hero_note || '')}</div>
 
-<div class="abs map" style="left:16mm;top:55mm;width:265mm;height:178.2mm">${heroTiles}${heroHl}</div>
+<div class="abs map" data-mapcheck="hero" style="left:16mm;top:55mm;width:265mm;height:178.2mm">${heroTiles}${heroHl}</div>
 <div class="abs cap" style="left:16mm;top:235mm;width:250mm">${esc(data.hero_caption).replace(/^([^.]*\.)/, '<b class="acc">$1</b>')}</div>
 
 <div class="abs" id="story" style="left:16mm;top:244mm;width:128mm;height:94mm;overflow:hidden">

@@ -74,7 +74,7 @@ export async function buildStatus(env) {
       .map(e => ({ at: e.at, order: e.order_id, kind: e.kind, detail: scrub(e.detail) })),
     qa_7d: (await q(`SELECT at, order_id, detail FROM events WHERE kind = 'qa' AND at >= ? ORDER BY id DESC LIMIT 20`, since7)).map(e => {
       let d = {}; try { d = JSON.parse(e.detail); } catch {}
-      return { at: e.at, order: e.order_id, ok: d.qa?.ok, blocking: (d.qa?.blocking || []).map(x => scrub(x, 140)), broken_tiles: d.rendered?.images?.broken };
+      return { at: e.at, order: e.order_id, ok: d.qa?.ok, blocking: (d.qa?.blocking || []).map(x => scrub(x, 140)), broken_tiles: d.rendered?.images?.broken, blank_map: d.rendered?.blank?.max ?? null, blank_retry: d.rendered?.blank?.retry?.used || null };
     }),
     outreach: {
       prospects_by_status: await q(`SELECT status, count(*) n FROM prospects GROUP BY status`),
