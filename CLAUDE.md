@@ -80,6 +80,9 @@ an order has a FORMAT (`product`: framed, unframed, framed-a2, unframed-a2, digi
   Tests: `cd ops && npm ci && node test/compose.test.mjs && node test/editions.test.mjs`, or `npm test` for all four.
 - Proof vision check (checkProof) answers via a tool call `submit_check` since 7 Dec. The model rejected the forced
   tool_choice with a 400 (7-10 Dec), so claude.js retries once with tool_choice auto (test/claude.test.mjs; `npm test` runs all four tests).
+- **Blank-map check (24 Dec, action #80)**: render.js measures each historic map (data-mapcheck) from pixels (ops/src/mapcheck.js):
+  over 30% blank → one re-render with the six-inch map only (keeps the less blank one); over 50% → checkProof blocks it. Also blocks the home
+  or the whole street outline outside the main map. Logged on the qa event (rendered.blank, rendered.frame); status.json qa_7d blank_map.
 - Not yet proven with real money: a paid order-form checkout end to end (checkout creation is tested live; the paid → order step is unit-tested).
 
 Stripe payment links: framed https://buy.stripe.com/4gM14p7UJfBSffW9512wU00 · unframed https://buy.stripe.com/00waEZ1wlblC5Fm3KH2wU01
