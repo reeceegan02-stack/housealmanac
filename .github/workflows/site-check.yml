@@ -27,7 +27,13 @@ jobs:
                 const r = await pg.goto('https://housealmanac.co.uk' + p, { waitUntil: 'load' }); await pg.waitForTimeout(1500);
                 console.log(`\n== ${n} ${p} ${r.status()} errors: ${errs.join(' | ') || 'none'}`);
                 if (errs.length || r.status() !== 200) bad++;
-                if (p.startsWith('/order')) { const f = await pg.evaluate(() => document.querySelector('input[name=format]:checked')?.value); console.log('format chosen:', f); if (f !== 'digital') bad++; }
+                if (p.startsWith('/order')) { const f = await pg.evaluate(() => document.querySelector('input[name=format]:checked')?.value); console.log('format chosen:', f); if (f !== 'digital') bad++;
+                    // Order-form steps (action #99): type an address and press pay. The payment call is answered here with a made-up
+                    // "address needed" reply, so no Stripe checkout is opened and nothing is counted at the server.
+                    await pg.route(u => new URL(u).pathname === '/buy', r => r.fulfill({ status: 400, contentType: 'application/json', body: '{"ok":false,"error":"site check","field":"address"}' }));
+                    hits.length = 0; await pg.fill('#address', '1 Test Street, Testtown TE1 1ST'); await pg.click('#go'); await pg.waitForTimeout(800);
+                    const want = ['click:/order>form-start', 'click:/order>form-submit-digital', 'click:/order>form-invalid'];
+                    console.log('form steps counted:', hits.join(', ') || 'NOTHING'); if (!want.every(w => hits.includes(w))) { console.log('  MISSING form step'); bad++; } }
                 await pg.evaluate(() => addEventListener('click', e => e.preventDefault()));
                 const links = await pg.$$eval('a[data-hit], a[href*="buy.stripe.com"]', l => l.map((a, i) => { a.dataset.n = i; return { name: a.dataset.hit || '', href: a.href }; }));
                 for (let i = 0; i < links.length; i++) {

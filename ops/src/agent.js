@@ -12,7 +12,7 @@ import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { claude, MODELS, webSearchTool, parseJson } from './claude.js';
 import { kvGet, kvSet, logEvent, ensureSchema, BRAND } from './util.js';
 import { buildStatus, scrub } from './status.js';
-import { queueNegatives, adsDetailForAgent, ADS_CAP_GBP } from './ads.js';
+import { queueNegatives, negativesReply, adsDetailForAgent, ADS_CAP_GBP } from './ads.js';
 import { sendMail } from './mail.js';
 import { startOrderWorkflow } from './orders.js';
 import { KB } from './kb.js';
@@ -60,7 +60,7 @@ const TOOLS = {
       const list = (negatives || []).slice(0, room);
       ctx.negs = (ctx.negs || 0) + list.length;
       const r = await queueNegatives(env, list, reason, 'ops-agent');
-      return `Queued: ${r.queued.join(', ') || 'none'}${r.rejected.length ? `. Rejected: ${r.rejected.join('; ')}` : ''}`;
+      return negativesReply(r);
     },
   },
   email_owner: {

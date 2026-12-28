@@ -1,6 +1,6 @@
 // Blank historic map check (action #80): measureMaps on a synthetic page. Needs Playwright (skips without it).
 import { createRequire } from 'node:module';
-import { measureMaps, BLANK_BLOCK_AT, BLANK_RETRY_AT } from '../src/mapcheck.js';
+import { measureMaps, renderBlocks, BLANK_BLOCK_AT, BLANK_RETRY_AT, MODERN_BLOCK_AT } from '../src/mapcheck.js';
 import assert from 'node:assert/strict';
 import { heroFrame, streetInFrame, HERO_BOX } from '../src/compose.js';
 
@@ -14,6 +14,21 @@ import { heroFrame, streetInFrame, HERO_BOX } from '../src/compose.js';
   assert.equal(far.street, 0);
   assert.equal(streetInFrame({ ...heroFrame(geo, null), ...box }, geo, null).street, null);
   console.log('street in frame ok');
+}
+
+{ // actions #100/#109: what holds a proof without the vision model. Any item here means the proof is not emailed.
+  const base = { images: { broken: 0, total: 80 }, osmFailed: 0, osmCount: 12, fit: { story: 1 }, frame: { house: true, street: 1 } };
+  const kinds = { hero: 'historic', today: 'modern' };
+  assert.deepEqual(renderBlocks({ ...base, blank: { maps: { hero: 0.04, today: 0.2 }, kinds, block_at: BLANK_BLOCK_AT } }), [], 'a good print passes');
+  assert.match(renderBlocks({ ...base, blank: { maps: { hero: 0.62, today: 0.1 }, kinds } }).join(), /historic map mostly blank: 62%/);
+  assert.match(renderBlocks({ ...base, blank: { maps: { hero: 0.05, today: 1 }, kinds } }).join(), /modern map \(today\) blank/);
+  assert.deepEqual(renderBlocks({ ...base, blank: { maps: { hero: 0.05, today: 0.8 }, kinds } }), [], 'plain countryside on the modern map is not held');
+  assert.match(renderBlocks({ ...base, osmFailed: 5 }).join(), /today's map: 5 of 12 tiles failed/);
+  assert.match(renderBlocks({ ...base, images: { broken: 9, total: 80 } }).join(), /9 of 80 map tiles/);
+  assert.match(renderBlocks({ ...base, frame: { house: false, street: 0 } }).join(), /home is outside.*street outline/);
+  // Old renders (before 28 Dec) have no kinds: every measured map is treated as historic, as before.
+  assert.equal(renderBlocks({ ...base, blank: { maps: { hero: 0.7 } } }).length, 1);
+  console.log('proof hold rules ok');
 }
 
 let chromium;
@@ -51,5 +66,21 @@ try {
   assert.ok(third.maps.hero > BLANK_BLOCK_AT, 'mostly empty map is blocked');
   assert.ok(none.maps.hero > 0.95, 'empty map (street highlight hidden while measuring)');
   assert.ok(BLANK_RETRY_AT < BLANK_BLOCK_AT);
+  // Modern map (action #109): a missing or empty "today" map is measured separately and kept out of the historic max.
+  const modernHtml = (draw) => `<!doctype html><body style="margin:0;background:#f4eee2">
+<div data-mapcheck="hero" style="position:absolute;left:0;top:0;width:640px;height:400px;background:#efe6d2;overflow:hidden">${'<i style="position:absolute;left:0;width:640px;height:2px;background:#3a3026"></i>'.repeat(1)}
+${Array.from({ length: 20 }, (_, i) => `<i style="position:absolute;left:0;top:${i * 20}px;width:640px;height:1px;background:#3a3026"></i><i style="position:absolute;top:0;left:${i * 32}px;height:400px;width:1px;background:#3a3026"></i>`).join('')}</div>
+<div data-mapcheck="today" data-mapkind="modern" style="position:absolute;left:0;top:420px;width:484px;height:322px;background:#ecebe8;overflow:hidden">${draw ? `<svg viewBox="0 0 484 322" style="position:absolute;inset:0"></svg>
+<div style="position:absolute;left:0;top:150px;width:484px;height:9px;background:#fff;border-top:2px solid #a9a9a9;border-bottom:2px solid #a9a9a9"></div>
+<div style="position:absolute;left:230px;top:0;width:8px;height:322px;background:#fff;border-left:2px solid #a9a9a9;border-right:2px solid #a9a9a9"></div>
+<div style="position:absolute;left:30px;top:120px;font:11px sans-serif;color:#555">Station Road</div>` : ''}</div></body>`;
+  await pg.setContent(modernHtml(true)); const osm = await measureMaps(shim);
+  await pg.setContent(modernHtml(false)); const osmBlank = await measureMaps(shim);
+  console.log('modern map blank share: drawn', osm.maps.today, '| empty', osmBlank.maps.today, '| historic max', osm.max, '| modern max', osmBlank.modern_max);
+  assert.equal(osm.kinds.today, 'modern');
+  assert.ok(osm.maps.today < MODERN_BLOCK_AT, 'two roads and a label are enough');
+  assert.ok(osmBlank.maps.today > MODERN_BLOCK_AT, 'an empty modern map is held');
+  assert.ok(osmBlank.max < 0.1, 'the modern map does not count towards the historic max (six-inch retry)');
+  assert.ok(renderBlocks({ images: { broken: 0, total: 1 }, blank: osmBlank }).some(b => /modern map/.test(b)));
   console.log('blank map check ok');
 } finally { await browser.close(); }

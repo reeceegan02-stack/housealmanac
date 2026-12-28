@@ -117,7 +117,7 @@ ${top(data)}
 <div class="abs cap" style="left:16mm;top:209.6mm;width:265mm">${capHtml(data.hero_caption, 'acc')}</div>
 
 <div class="abs era" style="left:16mm;top:217mm">Now<small>${esc(data.now_label || `The same streets, ${year}`)}</small></div>
-<div class="abs map" style="left:16mm;top:224.5mm;width:265mm;height:146mm">${now}${hl(13, 40)}</div>
+<div class="abs map" data-mapcheck="now" data-mapkind="modern" style="left:16mm;top:224.5mm;width:265mm;height:146mm">${now}${hl(13, 40)}</div>
 <div class="abs cap" style="left:16mm;top:372.1mm;width:265mm">${capHtml(data.today_caption, 'inkc')}</div>
 
 ${messageBox(message, data.message_label, 380, 23)}

@@ -190,19 +190,40 @@ export function negativeProblem(text, match) {
 export async function queueNegatives(env, list, reason, by = 'agent') {
   const c = await getCommands(env);
   c.negatives = c.negatives || [];
-  const done = [], rejected = [];
+  const done = [], rejected = [], already = [];
+  const live = await liveNegatives(env);
   for (const n of list || []) {
     const text = String(n.text || '').toLowerCase().trim().replace(/\s+/g, ' ');
     const match = String(n.match || 'BROAD').toUpperCase();
     const bad = negativeProblem(text, match);
     if (bad) { rejected.push(`${text}: ${bad}`); continue; }
-    if (c.negatives.some(x => x.text === text && x.match === match)) continue;
+    // Action #98: a term already on the list used to be skipped without a word, so the reply read "Queued: none".
+    // Now it is reported, with whether the hourly script has put it in the campaign yet.
+    if (live.has(`${match}|${text}`)) { already.push(`${match.toLowerCase()} "${text}" (already in the campaign)`); continue; }
+    if (c.negatives.some(x => x.text === text && x.match === match)) { already.push(`${match.toLowerCase()} "${text}" (already queued, the hourly script adds it)`); continue; }
     c.negatives.push({ text, match, at: new Date().toISOString(), by, reason: String(reason || '').slice(0, 160) });
     done.push(`${match.toLowerCase()} "${text}"`);
   }
   await setCommands(env, c);
   if (done.length) await logEvent(env, null, 'ads_negatives_queued', { by, done, reason: String(reason || '').slice(0, 200) });
-  return { queued: done, rejected };
+  return { queued: done, rejected, already };
+}
+
+async function pendingNegativeCount(env, r) {
+  const live = new Set((r.negatives || []).map(n => `${String(n.match).toUpperCase()}|${String(n.text).toLowerCase()}`));
+  return ((await getCommands(env)).negatives || []).filter(n => !live.has(`${n.match}|${n.text}`)).length;
+}
+// Negatives the last hourly report saw in the campaign, as "MATCH|text".
+async function liveNegatives(env) {
+  try { const r = JSON.parse(await kvGet(env, 'ads_report') || '{}'); return new Set((r.negatives || []).map(n => `${String(n.match).toUpperCase()}|${String(n.text).toLowerCase()}`)); }
+  catch { return new Set(); }
+}
+// One line for an agent: what was queued, what was already there, what was refused.
+export function negativesReply(r) {
+  const parts = [`Queued: ${r.queued.join(', ') || 'none new'}`];
+  if (r.already?.length) parts.push(`Already on the list (nothing to do): ${r.already.join(', ')}`);
+  if (r.rejected?.length) parts.push(`Rejected: ${r.rejected.join('; ')}`);
+  return parts.join('. ') + '.';
 }
 
 export async function adsAdminCommand(env, body) {
@@ -289,7 +310,7 @@ export async function adsSummary(env) {
     ads: (r.ads || []).map(a => ({ status: a.status, approval: a.approval, review: a.review })),
     keywords_with_impressions: (r.keywords || []).filter(k => k.impressions > 0).length,
     negatives: (r.negatives || []).length,
-    pending_negatives: ((await getCommands(env)).negatives || []).length,
+    pending_negatives: await pendingNegativeCount(env, r), // queued and not yet seen in the campaign (action #98)
     script_errors: (r.errors || []).slice(0, 5),
     ad_sales: await env.DB.prepare(`SELECT count(*) n, sum(uploaded_at IS NOT NULL) uploaded, coalesce(sum(value_pence), 0) value_pence FROM ad_conversions`).first().catch(() => null),
   };
@@ -301,7 +322,8 @@ export async function adsDetailForAgent(env, scrub) {
   if (!raw) return null;
   const r = JSON.parse(raw);
   const have = new Set((r.negatives || []).map(n => `${n.match}|${n.text.toLowerCase()}`));
-  const pending = ((await getCommands(env)).negatives || []).map(n => `${n.match.toLowerCase()} "${n.text}"`);
+  const live = new Set((r.negatives || []).map(n => `${String(n.match).toUpperCase()}|${String(n.text).toLowerCase()}`));
+  const pending = ((await getCommands(env)).negatives || []).filter(n => !live.has(`${n.match}|${n.text}`)).map(n => `${n.match.toLowerCase()} "${n.text}"`);
   return {
     search_terms: (r.search_terms || []).filter(t => t.status !== 'EXCLUDED').slice(0, 120).map(t => ({ ...t, term: scrub(t.term, 100) })),
     keywords: (r.keywords || []).map(k => ({ text: k.text, match: k.match, impressions: k.impressions, clicks: k.clicks, cost: k.cost, conversions: k.conversions, qs: k.qs })),

@@ -7,7 +7,7 @@ import { researchStreet, reviseContent, researchThenNow, researchTrio, reviseEdi
 import { composeHtml, heroFrame, streetInFrame, HERO_BOX } from './compose.js';
 import { composeThenNow, composeTrio, thenNowFrame, THEN_NOW_BOX } from './compose-editions.js';
 import { todayTiles, renderPrint } from './render.js';
-import { BLANK_RETRY_AT, BLANK_BLOCK_AT } from './mapcheck.js';
+import { BLANK_RETRY_AT, renderBlocks } from './mapcheck.js';
 import { sendMail, proofEmail, jpegAttachment, digitalEmail } from './mail.js';
 import { editionKey, isDigital, EDITIONS, productLabel } from './products.js';
 import { claude, MODELS } from './claude.js';
@@ -285,17 +285,7 @@ const PROOF_TOOL = {
   } },
 };
 export async function checkProof(env, proofBytes, data, message, rendered, strict = false, edition = 'classic') {
-  const blocking = [];
-  if (rendered.images.broken > Math.max(2, rendered.images.total * 0.05)) blocking.push(`${rendered.images.broken} of ${rendered.images.total} map tiles failed to load`);
-  if (rendered.osmFailed > rendered.osmCount * 0.2) blocking.push(`today's map: ${rendered.osmFailed} of ${rendered.osmCount} tiles failed`);
-  if (rendered.fit && rendered.fit.story < 0.8) blocking.push('story text had to shrink a lot to fit');
-  // Pixel check of the historic map(s), measured at render time (render.js measureMaps; action #80).
-  const bl = rendered.blank;
-  if (bl && bl.maps) for (const [name, share] of Object.entries(bl.maps)) {
-    if (typeof share === 'number' && share > (bl.block_at ?? BLANK_BLOCK_AT)) blocking.push(`historic map${name === 'hero' ? '' : ' (' + name + ')'} mostly blank: ${Math.round(share * 100)}% of it has no map detail (limit ${Math.round((bl.block_at ?? BLANK_BLOCK_AT) * 100)}%)`);
-  }
-  if (rendered.frame && rendered.frame.house === false) blocking.push('the home is outside the main map');
-  if (rendered.frame && rendered.frame.street === 0) blocking.push('none of the street outline is inside the main map');
+  const blocking = renderBlocks(rendered); // pixel and layout checks (mapcheck.js), each one holds the proof
   // The vision reply occasionally had no JSON (about 7% of checks up to 23 Nov; still 2 in the week to 7 Dec), and
   // `strict` callers (agent office previews, Etsy orders printed without a customer proof, digital files) then held the
   // order. Since 7 Dec the answer comes back through a forced tool call, so it is always structured; free text is only a

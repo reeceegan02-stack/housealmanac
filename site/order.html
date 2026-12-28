@@ -161,6 +161,12 @@ input.code{font-size:20px;letter-spacing:.12em;text-transform:uppercase;font-wei
     go.textContent = 'Continue to payment' + (F.pence ? ' · ' + gbp(F.pence) : '');
   }
   f.addEventListener('change', sync);
+  // Order-form steps, counted like the buy buttons (site/ads.js: which page, which step, which day; nothing about the visitor).
+  // form-start = first field touched, form-submit-<format> = "Continue to payment" pressed, form-invalid = the form was sent back.
+  // A checkout started is counted by the server when Stripe opens (buy_checkout), for every format including the £19 file.
+  function step(name) { try { if (navigator.sendBeacon) navigator.sendBeacon(OPS + '/hit', 'click:/order>' + name); } catch (x) {} }
+  var started = false;
+  f.addEventListener('input', function () { if (!started) { started = true; step('form-start'); } });
   if (q.e) { var r = f.querySelector('input[name="edition"][value="' + String(q.e).replace(/[^a-z]/g, '') + '"]'); if (r) r.checked = true; }
   drawFormats();
   fetch(OPS + '/buy/catalogue').then(function (r) { return r.json(); }).then(function (c) {
@@ -187,10 +193,11 @@ input.code{font-size:20px;letter-spacing:.12em;text-transform:uppercase;font-wei
       if (e === 'childhood') { b.names = $('names_c').value; b.from_year = $('from_year').value; b.to_year = $('to_year').value; }
     }
     try { if (window.haClickId) { var g = window.haClickId(); if (g) b.gclid = g; } } catch (x) {}
+    step('form-submit-' + String(b.format || 'none').replace(/[^a-z0-9-]/g, '').slice(0, 20));
     go.disabled = true;
     fetch(OPS + '/buy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
       .then(function (r) { return r.json(); })
-      .then(function (d) { if (d && d.ok && d.url) { location.href = d.url; } else { go.disabled = false; show((d && d.error) || 'Sorry, something went wrong. Please try again.', d && d.field); } })
+      .then(function (d) { if (d && d.ok && d.url) { location.href = d.url; } else { go.disabled = false; step('form-invalid'); show((d && d.error) || 'Sorry, something went wrong. Please try again.', d && d.field); } })
       .catch(function () { go.disabled = false; show('Sorry, we couldn\'t reach the payment page. Please check your connection and try again.'); });
   });
 })();

@@ -320,7 +320,7 @@ p.body:first-of-type::first-letter{font-family:'Lora',serif;font-weight:700;floa
   <div class="label" style="margin-bottom:3mm">The story of your street</div>${story}
 </div>
 
-<div class="abs map" style="left:153mm;top:244mm;width:128mm;height:85.3mm">${todayLayer}${todayHl}</div>
+<div class="abs map" data-mapcheck="today" data-mapkind="modern" style="left:153mm;top:244mm;width:128mm;height:85.3mm">${todayLayer}${todayHl}</div>
 <div class="abs cap" style="left:153mm;top:331mm;width:128mm">${esc(data.today_caption).replace(/^([^.]*\.)/, '<b class="inkc">$1</b>')}</div>
 
 <div class="abs label" style="left:16mm;top:342mm">Your street through time</div>

@@ -20,7 +20,7 @@ import { DECK_SCHEMA, cleanDeck, money } from './deck-html.js';
 import { campBrief } from './camp.js';
 import { kvGet, kvSet, logEvent, BRAND } from './util.js';
 import { buildStatus, scrub } from './status.js';
-import { adsDetailForAgent, queueNegatives, adsAdminCommand, ADS_CAP_GBP } from './ads.js';
+import { adsDetailForAgent, queueNegatives, negativesReply, adsAdminCommand, ADS_CAP_GBP } from './ads.js';
 import { emailTestResults, FIRST_SQL, FOLLOW_SQL, POSITIVE } from './variants.js';
 import { sendMail } from './mail.js';
 import { KB } from './kb.js';
@@ -103,6 +103,11 @@ export async function scorecard(env) {
   const clicks7 = await all(`SELECT page, target, sum(n) n FROM site_clicks WHERE day >= ? GROUP BY page, target ORDER BY n DESC LIMIT 12`, s7.slice(0, 10)).catch(() => []);
   const stripeClicks7 = clicks7.filter(c => String(c.target).startsWith('stripe-')).reduce((t, c) => t + (c.n || 0), 0);
   const checkouts7 = { n: (formCheckouts7.n || 0) + stripeClicks7 };
+  // Order-form funnel (action #99): clicks on the form's steps (site/order.html) and the £19 digital checkouts on their own.
+  const formSteps7 = await all(`SELECT target, sum(n) n FROM site_clicks WHERE day >= ? AND page = '/order' AND target LIKE 'form-%' GROUP BY target`, s7.slice(0, 10)).catch(() => []);
+  const fstep = (pre) => formSteps7.filter(c => String(c.target).startsWith(pre)).reduce((t, c) => t + (c.n || 0), 0);
+  const digitalCheckouts7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout' AND detail LIKE '%"format":"digital"%' AND at >= ?`, s7);
+  const digitalRouteClicks7 = clicks7.filter(c => c.target === 'order-digital').reduce((t, c) => t + (c.n || 0), 0);
   const checkoutErr7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout_error' AND at >= ?`, s7);
   // Action #49 (21 Dec): only website checkouts (source 'stripe': order form and the site's payment links) are web orders. Agency
   // payments come from /pay links in emails (agent-paid, partner-paid, agent-sample: the £30 framing of HA-1Q2X5E on 15 Dec), never the site.
@@ -118,6 +123,10 @@ export async function scorecard(env) {
   const agentErr2 = await one(`SELECT count(*) n FROM events WHERE kind = 'agent_error' AND at >= ?`, iso(2));
   const agentErrLast = await one(`SELECT max(at) at FROM events WHERE kind = 'agent_error'`);
   const errors7 = await one(`SELECT count(*) n FROM events WHERE kind LIKE '%error%' AND kind != 'agent_error' AND at >= ?`, s7);
+  // Which kind of order the failed checks were on (actions #100/#109/#115). A failed check never emails a proof: the order is
+  // held (needs_attention) or, for an agency office preview, the agency gets the plain intro email without the print.
+  const qaFailBySource7 = await all(`SELECT coalesce(o.source, 'none') source, count(*) n FROM events e LEFT JOIN orders o ON o.id = e.order_id WHERE e.kind = 'qa' AND (e.detail LIKE '%"ok":false%' OR e.detail LIKE '%unavailable%') AND e.at >= ? GROUP BY 1`, s7).catch(() => []);
+  const qaFailSinceFix = await one(`SELECT count(*) n FROM events WHERE kind = 'qa' AND detail LIKE '%"ok":false%' AND at >= '2026-12-24T18:00:00Z'`);
   const qaFail7 = await one(`SELECT count(*) n FROM events WHERE kind = 'qa' AND (detail LIKE '%"ok":false%' OR detail LIKE '%unavailable%') AND at >= ?`, s7);
   const alertsOpen = await one(`SELECT count(*) n, sum(CASE WHEN at < ? THEN 1 ELSE 0 END) old, sum(CASE WHEN kind = 'customer' THEN 1 ELSE 0 END) customers FROM company_alerts WHERE status = 'open'`, iso(1));
 
@@ -145,9 +154,13 @@ export async function scorecard(env) {
     },
     marketing: { google_ads: ads, etsy_views_7d: etsyViews7, etsy_favourites_7d: etsyFavs7, etsy_orders_30d: etsyOrders30.n || 0, etsy_listings: etsyNow.length,
       etsy_ads_note: 'Etsy Ads were paused in Shop Manager on 14 Dec (action 7: US$57.90 in 30 days, 62 clicks, 1 refunded order). Spend to 13 Dec is in the ledger. Its screens can only be read in a browser' },
-    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0, web_orders_7d: webPaid7.n || 0, agency_email_link_orders_7d: emailLinkPaid7.n || 0, top_pages_7d: topPages },
+    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0,
+      order_form_7d: { digital_route_clicks: digitalRouteClicks7, form_started: fstep('form-start'), pay_pressed: fstep('form-submit-'), pay_pressed_digital: fstep('form-submit-digital'), sent_back_invalid: fstep('form-invalid'), checkouts: formCheckouts7.n || 0, digital_checkouts: digitalCheckouts7.n || 0, counted_from: '2026-12-28' },
+      web_orders_7d: webPaid7.n || 0, agency_email_link_orders_7d: emailLinkPaid7.n || 0, top_pages_7d: topPages },
     ops: { stuck_over_3h: stuck.n || 0, needs_attention: attention.n || 0, escalations_to_reece_7d: escal7.n || 0, agent_errors_7d: agentErr7.n || 0, agent_errors_2d: agentErr2.n || 0, last_agent_error_at: agentErrLast.at || null,
       other_errors_7d: errors7.n || 0, proof_check_failures_7d: qaFail7.n || 0,
+      proof_check_failures_7d_by_source: Object.fromEntries(qaFailBySource7.map(r => [r.source, r.n])), proof_check_failures_since_24dec_fix: qaFailSinceFix.n || 0,
+      failed_proofs_note: 'By code a failed check is never emailed: customer orders are held as needs_attention with an ACTION NEEDED alert; agency office previews send the plain intro without the print (workflow.js finish, test/blank.test.mjs). A failure count above 0 means the check caught a bad print, not that one went out.',
       alerts_open: alertsOpen.n || 0, alerts_open_over_24h: alertsOpen.old || 0, customers_waiting: alertsOpen.customers || 0 },
     finance: {
       budget_gbp: BUDGET_GBP, spent_gbp: r2(spent), left_gbp: r2(BUDGET_GBP - spent), spent_last_28d_gbp: r2(ledger28.spent), weekly_burn_gbp: weeklyBurn,
@@ -308,7 +321,7 @@ const TOOLS = {
       if (room <= 0) return 'Limit of 10 negatives per run reached.';
       const list = (negatives || []).slice(0, room); ctx.negs = (ctx.negs || 0) + list.length;
       const r = await queueNegatives(env, list, reason, ctx.role);
-      return `Queued: ${r.queued.join(', ') || 'none'}${r.rejected.length ? `. Rejected: ${r.rejected.join('; ')}` : ''}`;
+      return negativesReply(r);
     },
   },
   google_ads_switch: {
