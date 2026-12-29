@@ -239,6 +239,12 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   Each run first re-checks up to 60 `unverified` agencies (free; 3 tries, 3 days apart; prospects.verify_*), then searches new AREAS (184; the first 84
   ran out about 14 Dec). A weekday with no first emails by 17:00 UTC → company_alerts + event outreach_zero_day. Cold email that isn't to an agency is refused
   (outbox.js coldEmailAllowed). Emails sent as "Reece Egan-Sheath | House Almanac" carry no Christmas or voucher line. Tests: test/outreach.test.mjs.
+- **More emails (Reece, 29 Dec 2026: "I think we need to do more emails")**: from the 4 Jan restart perDay() never returns under
+  INVESTOR_FLOOR = 30 new agencies a weekday (outreach.js; the team can go to 60, not lower; a pause still stops it). The Christmas hold
+  (agent_outreach_paused) is lifted once on the first run on/after 4 Jan (KV christmas_hold_lifted). New agencies are found every day by
+  agent `pool_topup` (cron 07:00-09:00 UTC, runPoolTopUp: up to 6 areas a day until the confirmed pool covers 2 days of sends; event
+  pool_topup), so discovery no longer depends on the send run. findProspects asks for up to 20 agencies per area (20 searches). AREAS has
+  417 England and Wales towns (about 230 added 29 Dec). company.js RULES carries the investor direction for every role.
 - **Personal emails to engaged agencies (21 Dec 2026, `ops/src/personal.js`)**: Sales' tool personal_agency_email sends ONE email per engaged
   agency ever, by ref (E1...): Sales writes the opening, code adds the MD-approved ask (next completion's buyer address → free proof → £75 framed /
   £39 unframed on approval; AGENCY10 only after a paid order). Guards: engaged status, Ltd/LLP on record, nothing from us in 3 days, 7 a day,

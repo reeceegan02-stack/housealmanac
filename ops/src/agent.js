@@ -292,6 +292,10 @@ export class AgentWorkflow extends WorkflowEntrypoint {
       try { const { runSimRunner } = await import('./camp.js'); const r = await runSimRunner(env, step); return { final: r.final }; }
       catch (e) { await step.do('log error', async () => { await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) }); return true; }); throw e; }
     }
+    if (which === 'pool_topup') { // finds new estate agencies every day, ahead of the sends (outreach.js runPoolTopUp)
+      try { const { runPoolTopUp } = await import('./outreach.js'); const r = await runPoolTopUp(env, step); return { final: JSON.stringify(r) }; }
+      catch (e) { await step.do('log error', async () => { await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) }); return true; }); throw e; }
+    }
     if (which === 'camp_tick') { // the training camp's tick runs as several steps (poll, ingest chunks, plan and submit)
       try { const r = await runCampTick(env, step); return { final: String(r.final).slice(0, 1500) }; }
       catch (e) { await step.do('log error', async () => { await logEvent(env, null, 'agent_error', { agent: which, error: String(e?.stack || e).slice(0, 600) }); return true; }); throw e; }

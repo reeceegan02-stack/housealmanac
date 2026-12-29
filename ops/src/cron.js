@@ -28,6 +28,7 @@ export async function runScheduled(event, env) {
   const jobs = [checkShipping(env), retryStuck(env), pollEtsy(env), reconcileStripe(env), creditWatch(env), etsyApprovalWatch(env), sendOutbox(env), voucherSafetyNet(env), sampleFollowUp(env), syncLedger(env), etsyListingStats(env)]; // stripeRedirectsOnce: off until the Stripe key has Payment Links read+write
   if (d.getUTCHours() >= 10 && d.getUTCHours() <= 16 && d.getUTCMinutes() < 30) jobs.push(startDailyOutreach(env, d)); // 10:00 normally; later hours catch a missed start (it runs once a day)
   jobs.push(zeroSendAlert(env, d)); // a weekday with no first emails is raised the same day
+  if (d.getUTCHours() >= 7 && d.getUTCHours() <= 9) jobs.push(startAgent(env, 'pool_topup', d.toISOString().slice(0, 10))); // new agencies found every day before the 10:00 sends (29 Dec)
   // 13 Dec 2026: Reece is an investor. No Monday email: the MD sends a monthly investor pack (company.js). weeklySummary stays for /admin/summary.
   jobs.push(companyCron(env, d, startAgent)); // the team: heads 06:00, FD 06:30, MD 07:00 UTC, with catch-up (replaces the old ops and growth agents)
   jobs.push(investorPlanCron(env, d, startAgent)); // a 3/6/12-month plan when Reece asks for one (company.js INVESTOR_PLAN_REQUEST)

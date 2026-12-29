@@ -37,6 +37,35 @@ export const AREAS = [
   'Weston-super-Mare', 'Exeter', 'Torquay and Newton Abbot', 'Plymouth', 'Barnstaple', 'Truro and Falmouth', 'St Austell',
   'Swansea', 'Newport', 'Bridgend', 'Abergavenny and Monmouth', 'Carmarthen', 'Wrexham', 'Llandudno and Colwyn Bay',
   'Walthamstow, London', 'Ealing, London', 'Crystal Palace, London', 'Richmond upon Thames', 'Bromley',
+  // Added 29 Dec 2026 (Reece: "I think we need to do more emails"): more towns so the pool never runs dry. England and Wales only.
+  'Islington, London', 'Clapham and Battersea, London', 'Wimbledon, London', 'Putney, London', 'Fulham, London', 'Chiswick, London',
+  'Hampstead and Highgate, London', 'Muswell Hill and Crouch End, London', 'Greenwich and Blackheath, London', 'Dulwich, London',
+  'Wandsworth, London', 'Harrow', 'Enfield', 'Barnet', 'Kingston upon Thames', 'Sutton', 'Croydon', 'Romford', 'Wanstead and Woodford',
+  'Hackney, London', 'Stoke Newington, London', 'Ilford', 'Bexleyheath', 'Orpington', 'Twickenham', 'Hounslow', 'Uxbridge',
+  'Watford', 'Harpenden', 'Berkhamsted and Tring', 'Amersham and Chesham', 'Beaconsfield and Gerrards Cross', 'Aylesbury', 'Marlow and Henley-on-Thames',
+  'Wokingham', 'Bracknell', 'Camberley', 'Fleet and Farnborough', 'Godalming', 'Dorking', 'Leatherhead', 'Esher and Cobham', 'Weybridge',
+  'Crawley', 'East Grinstead', 'Haywards Heath', 'Burgess Hill', 'Bognor Regis', 'Littlehampton and Arundel', 'Petersfield', 'Alton',
+  'Andover', 'Romsey', 'Lymington and New Milton', 'Fareham', 'Havant and Emsworth', 'Isle of Wight', 'Christchurch', 'Wimborne',
+  'Shaftesbury and Gillingham', 'Sherborne and Yeovil', 'Frome', 'Bradford on Avon and Trowbridge', 'Chippenham', 'Devizes', 'Marlborough',
+  'Tewkesbury', 'Evesham', 'Bromsgrove', 'Redditch', 'Kidderminster', 'Tamworth', 'Burton upon Trent', 'Ashbourne', 'Matlock and Bakewell',
+  'Belper', 'Ilkeston', 'Beeston and West Bridgford', 'Southwell', 'Retford and Worksop', 'Gainsborough', 'Louth', 'Boston', 'Spalding',
+  'Oakham and Uppingham', 'Melton Mowbray', 'Hinckley', 'Nuneaton', 'Daventry', 'Wellingborough', 'Huntingdon and St Neots', 'St Ives, Cambridgeshire',
+  'Saffron Walden', 'Bishops Stortford', 'Stevenage', 'Braintree and Witham', 'Maldon', 'Billericay', 'Felixstowe', 'Woodbridge',
+  'Sudbury, Suffolk', 'Diss and Harleston', 'Wymondham', 'Holt and Cromer', 'Great Yarmouth', 'Lowestoft', 'Ashford, Kent', 'Folkestone',
+  'Faversham', 'Rochester and Chatham', 'Dartford', 'Gravesend', 'Rye and Tenterden', 'Deal and Sandwich', 'Margate and Broadstairs',
+  'Bridgwater', 'Minehead', 'Tiverton', 'Honiton and Sidmouth', 'Exmouth', 'Totnes and Dartmouth', 'Tavistock', 'Bideford', 'Okehampton',
+  'Penzance', 'Bodmin and Wadebridge', 'Launceston', 'Newquay', 'Bude', 'Ross-on-Wye', 'Leominster', 'Oswestry', 'Whitchurch, Shropshire',
+  'Market Drayton', 'Nantwich', 'Congleton', 'Sandbach', 'Leek', 'Stone', 'Uttoxeter', 'Cannock', 'Kenilworth', 'Henley-in-Arden',
+  'Shipston-on-Stour', 'Chipping Norton', 'Witney', 'Thame', 'Wantage', 'Wallingford', 'Hungerford', 'Lancing and Shoreham', 'Seaford',
+  'Ripon', 'Thirsk', 'Northallerton', 'Malton', 'Pickering', 'Selby', 'Goole', 'Pontefract', 'Otley', 'Wetherby', 'Pudsey and Horsforth',
+  'Brighouse', 'Hebden Bridge', 'Penistone', 'Bridlington', 'Driffield', 'Grimsby and Cleethorpes', 'Scunthorpe', 'Hartlepool',
+  'Stockton-on-Tees', 'Middlesbrough', 'Yarm', 'Guisborough', 'Bishop Auckland', 'Barnard Castle', 'Morpeth', 'Alnwick', 'Tynemouth and Whitley Bay',
+  'Gateshead', 'Ponteland', 'Penrith', 'Keswick', 'Cockermouth', 'Ulverston', 'Barrow-in-Furness', 'Morecambe', 'Garstang', 'Poulton-le-Fylde',
+  'Blackpool', 'Fleetwood', 'Accrington', 'Rawtenstall and Rossendale', 'Darwen', 'Nelson and Colne', 'Leyland', 'Skelmersdale', 'Widnes and Runcorn',
+  'Frodsham', 'Neston', 'Prescot', 'Newton-le-Willows', 'Atherton and Tyldesley', 'Golborne and Lowton', 'Haslingden', 'Mossley', 'Hazel Grove and Poynton',
+  'Romiley', 'New Mills', 'Hayfield', 'Whaley Bridge', 'Holywell and Mold', 'Ruthin and Denbigh', 'Rhyl and Prestatyn', 'Bangor', 'Caernarfon',
+  'Aberystwyth', 'Cardigan', 'Haverfordwest', 'Tenby', 'Llanelli', 'Neath and Port Talbot', 'Cowbridge', 'Penarth', 'Barry', 'Caerphilly',
+  'Pontypridd', 'Cwmbran', 'Chepstow', 'Brecon', 'Llandrindod Wells', 'Newtown and Welshpool',
 ];
 export const FOLLOWUPS_PER_DAY = 15; // the MD, 15 Dec 2026 (actions 24, 31, 34 and 41): they had been running at 22-50 a day
 
@@ -195,9 +224,9 @@ If this isn't for you, reply "no thanks" and I won't email again.`,
 export async function findProspects(env, area) {
   const known = (await env.DB.prepare(`SELECT domain FROM prospects WHERE domain IS NOT NULL`).all()).results.map(r => r.domain);
   const { text } = await claude(env, {
-    model: MODELS.research, maxTokens: 5000, tools: [webSearchTool(15)], cache: true,
+    model: MODELS.research, maxTokens: 8000, tools: [webSearchTool(20)], cache: true,
     system: 'You research UK estate agents for business-to-business email outreach. Only report facts you found in search results. Never guess or construct an email address.',
-    messages: [{ role: 'user', content: `Find up to 12 independent or small-chain residential sales estate agents with a branch in ${area}, UK.
+    messages: [{ role: 'user', content: `Find up to 20 independent or small-chain residential sales estate agents with a branch in ${area}, UK.
 For each one find, from their own website or its search snippets:
 - the general office email address they publish (info@, sales@, the branch address, etc.; avoid a named person's address if a general one exists)
 - evidence that the business is a limited company or LLP (e.g. "Ltd"/"Limited"/"LLP" with a company number in the website footer or terms, or its Companies House listing)
@@ -274,9 +303,13 @@ export async function perDay(env) {
   const days = (Date.parse(today()) - Date.parse(first)) / 86400e3;
   const base = days < 7 ? Number(env.OUTREACH_WARMUP_PER_DAY || 10) : Number(env.OUTREACH_PER_DAY || 20);
   const override = await outreachPerDayOverride(env); // set by the growth/ops agents, 0-40
-  if (override == null) return base;
-  return days < 7 ? Math.min(override, base) : override; // never above the warm-up rate in week one (deliverability)
+  const n = override == null ? base : days < 7 ? Math.min(override, base) : override; // never above the warm-up rate in week one (deliverability)
+  // Reece (investor), 29 Dec 2026: "I think we need to do more emails". From the 4 Jan restart at least INVESTOR_FLOOR new agencies a
+  // weekday; the team can go higher (to 60), not lower. Pausing still stops it (deliverability or credit).
+  return today() >= INVESTOR_FLOOR_FROM ? Math.max(n, INVESTOR_FLOOR) : n;
 }
+export const INVESTOR_FLOOR = 30;
+export const INVESTOR_FLOOR_FROM = '2027-01-04';
 
 async function poolSize(env) {
   return (await env.DB.prepare(`SELECT count(*) n FROM prospects WHERE status = 'new'`).first()).n;
@@ -411,10 +444,33 @@ export class OutreachWorkflow extends WorkflowEntrypoint {
   }
 }
 
+// The pool is filled every day, ahead of the sends (29 Dec 2026): the send run only searched new areas when the pool was short and at
+// most 4 a day, and the re-check usually topped it up first, so on 21-22 Dec no new areas were searched at all. This searches up to
+// POOL_AREAS_PER_DAY areas a day (also on weekends and during a hold) until the confirmed pool covers POOL_DAYS days of sending.
+export const POOL_AREAS_PER_DAY = 6, POOL_DAYS = 2;
+export async function runPoolTopUp(env, step) {
+  const want = POOL_DAYS * Math.max(INVESTOR_FLOOR, await perDay(env));
+  const out = { want, areas: 0, found: 0, added: 0, pool: 0 };
+  for (let i = 0; i < POOL_AREAS_PER_DAY; i++) {
+    out.pool = await step.do(`pool ${i}`, () => poolSize(env));
+    if (out.pool >= want) break;
+    const f = await step.do(`find ${i}`, { retries: { limit: 1, delay: '1 minute' }, timeout: '15 minutes' }, async () => findProspects(env, await nextArea(env)));
+    out.areas++; out.found += f.found; out.added += f.added;
+  }
+  out.pool = await step.do('pool end', () => poolSize(env));
+  await step.do('log', () => logEvent(env, null, 'pool_topup', out));
+  return out;
+}
+
 // Called by the cron: weekdays at 10:00 UK time, once a day.
 export async function startDailyOutreach(env, d = new Date()) {
   const day = d.getUTCDay();
   if (day === 0 || day === 6) return { skipped: 'weekend' };
+  // The team's Christmas hold ends on the 4 Jan restart (Reece, 29 Dec: more emails). Lifted once; a later pause by the team stands.
+  if (d.toISOString().slice(0, 10) >= INVESTOR_FLOOR_FROM && !(await kvGet(env, 'christmas_hold_lifted'))) {
+    await kvSet(env, 'christmas_hold_lifted', now());
+    if ((await kvGet(env, 'agent_outreach_paused')) === 'true') { await kvSet(env, 'agent_outreach_paused', 'false'); await logEvent(env, null, 'outreach_resumed', { why: 'Christmas hold ended (investor: more emails)' }); }
+  }
   if (await outreachPaused(env)) {
     // Paused only because the Claude credit is nearly used up (9 Dec: no emails for two days)? Follow-ups cost no credit
     // (they're templates), so keep sending those; new agencies wait for the top-up.
