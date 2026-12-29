@@ -245,6 +245,12 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   agent `pool_topup` (cron 07:00-09:00 UTC, runPoolTopUp: up to 6 areas a day until the confirmed pool covers 2 days of sends; event
   pool_topup), so discovery no longer depends on the send run. findProspects asks for up to 20 agencies per area (20 searches). AREAS has
   417 England and Wales towns (about 230 added 29 Dec). company.js RULES carries the investor direction for every role.
+  Same evening (Reece): "we should be doing thousands a month. There are 26k in the uk and 31k branches with 53k agencies. We should be
+  emailing as many people with custom emails. Tell the MD i want a plan of action on my monthly update and that everything should be paused
+  until the 4th Jan." So controls.js HOLD_UNTIL = '2027-01-04' (onHold): outreachPaused() is true, follow-ups, personal emails and
+  pool_topup all stop until then (inbound replies, customer orders and the team's daily runs carry on). The MD's 4 Jan pack prompt asks
+  for the plan of action (volume steps per month, finding/checking agencies at that rate, keeping each email custom, deliverability,
+  cost, expected replies and payers).
 - **Personal emails to engaged agencies (21 Dec 2026, `ops/src/personal.js`)**: Sales' tool personal_agency_email sends ONE email per engaged
   agency ever, by ref (E1...): Sales writes the opening, code adds the MD-approved ask (next completion's buyer address → free proof → £75 framed /
   £39 unframed on approval; AGENCY10 only after a paid order). Guards: engaged status, Ltd/LLP on record, nothing from us in 3 days, 7 a day,

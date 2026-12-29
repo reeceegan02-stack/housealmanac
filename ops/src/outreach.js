@@ -8,7 +8,7 @@ import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { claude, MODELS, webSearchTool, parseJson } from './claude.js';
 import { kvGet, kvSet, now, logEvent, extractJson, ensureSchema, BRAND } from './util.js';
 import { sendMail } from './mail.js';
-import { outreachPaused, outreachPerDayOverride, creditReserveHit } from './controls.js';
+import { outreachPaused, outreachPerDayOverride, creditReserveHit, onHold } from './controls.js';
 import { pickVariant, FIRST_SQL, FOLLOW_SQL } from './variants.js';
 import { checkPublished, hasLegalForm } from './verify.js';
 
@@ -449,6 +449,7 @@ export class OutreachWorkflow extends WorkflowEntrypoint {
 // POOL_AREAS_PER_DAY areas a day (also on weekends and during a hold) until the confirmed pool covers POOL_DAYS days of sending.
 export const POOL_AREAS_PER_DAY = 6, POOL_DAYS = 2;
 export async function runPoolTopUp(env, step) {
+  if (onHold()) return { skipped: 'paused until 4 Jan (investor)' };
   const want = POOL_DAYS * Math.max(INVESTOR_FLOOR, await perDay(env));
   const out = { want, areas: 0, found: 0, added: 0, pool: 0 };
   for (let i = 0; i < POOL_AREAS_PER_DAY; i++) {
@@ -474,7 +475,7 @@ export async function startDailyOutreach(env, d = new Date()) {
   if (await outreachPaused(env)) {
     // Paused only because the Claude credit is nearly used up (9 Dec: no emails for two days)? Follow-ups cost no credit
     // (they're templates), so keep sending those; new agencies wait for the top-up.
-    const manual = env.OUTREACH_PAUSED === 'true' || (await kvGet(env, 'agent_outreach_paused')) === 'true';
+    const manual = onHold() || env.OUTREACH_PAUSED === 'true' || (await kvGet(env, 'agent_outreach_paused')) === 'true';
     if (manual || !(await creditReserveHit(env))) return { skipped: 'paused' };
     const done = await kvGet(env, 'followups_only_' + d.toISOString().slice(0, 10));
     if (done) return { skipped: 'follow-ups already sent today' };

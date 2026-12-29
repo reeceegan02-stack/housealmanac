@@ -1,8 +1,11 @@
 // Settings the agents may change at runtime (bounded), on top of the wrangler.jsonc vars.
 import { kvGet } from './util.js';
 
+// Reece (investor), 29 Dec 2026: "everything should be paused until the 4th Jan". No agency email of any kind before HOLD_UNTIL.
+export const HOLD_UNTIL = '2027-01-04';
+export const onHold = (d = new Date()) => d.toISOString().slice(0, 10) < HOLD_UNTIL;
 export async function outreachPaused(env) {
-  return env.OUTREACH_PAUSED === 'true' || (await kvGet(env, 'agent_outreach_paused')) === 'true' || await creditReserveHit(env);
+  return onHold() || env.OUTREACH_PAUSED === 'true' || (await kvGet(env, 'agent_outreach_paused')) === 'true' || await creditReserveHit(env);
 }
 
 // Keep the last few dollars of prepaid Claude credit for customer orders: outreach and pitches stop first.

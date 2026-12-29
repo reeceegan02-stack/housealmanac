@@ -11,6 +11,7 @@ import { AGENT_UNFRAMED, sampleIsUnframed } from './pricing.js';
 import { hasLegalForm } from './verify.js';
 import { logEvent } from './util.js';
 import { sendMail } from './mail.js';
+import { onHold } from './controls.js';
 
 export const PERSONAL_TEST = { name: 'personal-ask-1', started: '2026-12-21', judge: '2027-01-15' };
 export const PERSONAL_PER_DAY = 7;
@@ -94,6 +95,7 @@ export async function agencyHistories(env, agencies) {
 
 // The send itself. agencies = engagedAgencies(env) (refs must match what Sales was shown).
 export async function sendPersonalAgencyEmail(env, { ref, opening }, { agencies, by }) {
+  if (onHold(env.NOW ? new Date(env.NOW) : new Date())) return 'Not sent: the investor paused all agency emails until 4 January.';
   const a = (agencies || []).find(x => x.ref === String(ref || '').toUpperCase().trim());
   if (!a) return `No engaged agency ${ref}. Use the refs from your list (E1, E2...).`;
   const p = await env.DB.prepare('SELECT * FROM prospects WHERE email = ?').bind(a.email).first();

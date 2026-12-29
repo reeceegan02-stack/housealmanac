@@ -148,6 +148,8 @@ console.log('personal email and mail auth tests passed');
   const agencies = [{ ref: 'E1', email: 'hello@warm.co.uk' }, { ref: 'E2', email: 'hi@nolegal.co.uk' }, { ref: 'E3', email: 'x@recent.co.uk' }];
   const opening = 'Thank you for your reply about the office print, it was good to hear from you.';
   const before = mails.length;
+  assert.match(await sendPersonalAgencyEmail({ ...env, NOW: '2026-12-30T10:00:00Z' }, { ref: 'E1', opening }, { agencies, by: 'sales' }), /paused all agency emails until 4 January/); // investor hold (29 Dec)
+  env.NOW = '2027-01-05T10:00:00Z';
   assert.match(await sendPersonalAgencyEmail(env, { ref: 'E2', opening }, { agencies, by: 'sales' }), /Held: E2 has no Ltd\/LLP/);
   assert.match(await sendPersonalAgencyEmail(env, { ref: 'E3', opening }, { agencies, by: 'sales' }), /Too soon/);
   assert.match(await sendPersonalAgencyEmail(env, { ref: 'E9', opening }, { agencies, by: 'sales' }), /No engaged agency/);
