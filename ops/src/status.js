@@ -6,7 +6,7 @@ import { systemsCheck } from './check.js';
 import { samplesStatus, AREAS } from './outreach.js';
 import { adsSummary } from './ads.js';
 import { emailTestResults, FIRST_SQL, FOLLOW_SQL, POSITIVE } from './variants.js';
-import { companySnapshot } from './company.js';
+import { companySnapshot, TEST_CLICK_SQL } from './company.js';
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;
@@ -100,7 +100,8 @@ export async function buildStatus(env) {
     company: await companySnapshot(env).catch(e => ({ error: e.message })), // the team: targets vs actuals, reports, open actions (scrubbed); R&D and browser jobs are owner rd/browser
     improvement: JSON.parse(await kvGet(env, 'improve_report') || 'null'), // weekly review (already scrubbed); the Monday code session works from it
     website: { views_7d: await q(`SELECT path, sum(n) n FROM page_views WHERE day >= ? GROUP BY path ORDER BY n DESC LIMIT 12`, since7.slice(0, 10)),
-      buy_clicks_7d: await q(`SELECT day, page, target, n FROM site_clicks WHERE day >= ? ORDER BY day DESC, n DESC LIMIT 40`, since7.slice(0, 10)) },
+      buy_clicks_7d: await q(`SELECT day, page, target, n FROM site_clicks WHERE day >= ? AND NOT (${TEST_CLICK_SQL}) ORDER BY day DESC, n DESC LIMIT 40`, since7.slice(0, 10)),
+        test_clicks_7d: await q(`SELECT day, page, target, n FROM site_clicks WHERE day >= ? AND (${TEST_CLICK_SQL}) ORDER BY day DESC LIMIT 10`, since7.slice(0, 10)) },
     vouchers: await q(`SELECT product, status, count(*) n FROM vouchers WHERE session_id NOT LIKE 'test-%' GROUP BY product, status`).catch(() => []),
     controls: { outreach_paused_by_agent: (await kvGet(env, 'agent_outreach_paused')) === 'true', outreach_per_day_override: await kvGet(env, 'agent_outreach_per_day') },
     google_ads: await adsSummary(env).catch(e => ({ error: e.message })),

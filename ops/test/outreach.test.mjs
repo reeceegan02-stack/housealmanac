@@ -25,7 +25,15 @@ const alt = await checkPublished(W, A, site({ '/contact': 'info@example.co.uk ja
 assert.equal(alt.ok, false); assert.equal(alt.alt, 'info@example.co.uk');
 assert.equal((await checkPublished(W, A, site({ '/': 'jane.smith@example.co.uk info@other.co.uk' }))).reason, 'not_on_site', 'never a person, never another domain');
 assert.equal((await checkPublished(W, A, site({ '/': `<a data-cfemail="${cf('info@example.co.uk')}">` }))).reason, 'not_on_site', 'a protected address only confirms, it is never harvested');
-assert.equal((await checkPublished(W, A, async () => { throw new Error('down'); })).reason, 'unreachable');
+assert.equal((await checkPublished(W, A, async () => { throw new Error('down'); }, { retryMs: 0 })).reason, 'unreachable');
+// action #126: a refused or timed-out home page is tried again, like a browser, and the reason is kept
+{ let n = 0; const flaky = async (u, init) => { if (new URL(u).pathname === '/' && !n++) return new Response('', { status: 403 }); assert.match(init.headers['user-agent'], /Chrome/); return new Response(A); };
+  assert.equal((await checkPublished(W, A, flaky, { retryMs: 0 })).ok, true, 'second try after a 403'); }
+{ const v = await checkPublished(W, A, async () => new Response('', { status: 403 }), { retryMs: 0 });
+  assert.deepEqual(v, { ok: false, reason: 'unreachable', why: 'http 403' }, 'blocked is unreachable, with the reason, never not_on_site'); }
+{ const t = await checkPublished(W, A, async () => { const e = new Error('The operation timed out'); e.name = 'TimeoutError'; throw e; }, { retryMs: 0 });
+  assert.equal(t.why, 'timeout'); }
+assert.equal((await checkPublished(W, A, site({ '/': 'no address here' }), { retryMs: 0 })).reason, 'not_on_site', '404s on the guessed pages are answers');
 assert.equal(contactLinks('<a href="https://facebook.com/contact">', W).length, 0);
 assert.ok(emailsOn('x').published.size === 0);
 assert.ok(hasLegalForm({ company: 'Example Homes Limited (123)' }) && !hasLegalForm({ company: 'Example & Sons' }) && !hasLegalForm({}));
@@ -61,10 +69,10 @@ assert.deepEqual((await o.pickBatch(env, 15)).map(p => p.email), ['new@ok.co.uk'
 assert.equal(count(`email = 'new@sole.co.uk' AND status = 'unverified'`), 1);
 add('sales@one.co.uk', 'unverified'); add('old@two.co.uk', 'unverified'); add('sales@three.co.uk', 'unverified'); add('x@four.co.uk', 'unverified', { company: 'No form' });
 globalThis.fetch = async (u) => { const h = new URL(u).hostname; return new Response(h === 'one.co.uk' ? 'sales@one.co.uk' : h === 'two.co.uk' ? 'info@two.co.uk' : 'nothing'); };
-const rc = await o.recheckUnverified(env);
-assert.deepEqual(rc, { checked: 4, verified: 2, swapped: 1, not_on_site: 1, unreachable: 0, no_legal_form: 1 });
+const rc = await o.recheckUnverified(env, 20, { gapMs: 0, retryMs: 0 });
+assert.deepEqual(rc, { checked: 4, verified: 2, swapped: 1, not_on_site: 1, unreachable: 0, no_legal_form: 1, unreachable_why: {} });
 assert.equal(count(`email IN ('sales@one.co.uk', 'info@two.co.uk') AND status = 'new' AND verify_note LIKE 'published on /%'`), 2);
-assert.equal((await o.recheckUnverified(env)).checked, 0, 'not checked again for three days');
+assert.equal((await o.recheckUnverified(env, 20, { gapMs: 0, retryMs: 0 })).checked, 0, 'not checked again for three days');
 
 // ---------- a weekday with no first emails ----------
 assert.equal(await o.zeroSendAlert(env, new Date('2026-12-19T18:00:00Z')), null, 'not at weekends');
@@ -163,3 +171,12 @@ console.log('personal email and mail auth tests passed');
   assert.equal((await personalResults(env)).sent, 1);
 }
 console.log('personal send tests passed');
+
+// ---------- actions #127/#133: new agency emails offer the office print free and unframed only ----------
+{ const p = { agency: 'Sample Agency', area: 'Sampletown' }, ord = { id: 'HA-TEST01', created_at: '2027-01-04T10:00:00Z' };
+  for (const v of ['A', 'B', 'C']) { const t = o.officePreviewEmail(p, 'Sample Street', true, env, ord, v).text; assert.ok(!/£30|framed and ready to hang|\/pay\//.test(t) && /free as an unframed/.test(t), 'first email ' + v); }
+  const f = o.officeFollowUpEmail(p, 'Sample Street', true, env, { id: 'HA-TEST02', created_at: '2026-12-10T10:00:00Z' }).text;
+  assert.ok(!/£30/.test(f), 'follow-ups too, even for older previews');
+  const pr = await import('../src/pricing.js');
+  assert.ok(pr.frameUpgradeOffered({ created_at: '2026-12-10T10:00:00Z' }) && !pr.frameUpgradeOffered(ord) && !pr.frameUpgradeOffered({ created_at: '2026-11-10T10:00:00Z' }), 'the £30 link only for previews that offered it'); }
+console.log('office offer tests passed');

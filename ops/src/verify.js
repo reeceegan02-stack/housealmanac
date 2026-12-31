@@ -7,7 +7,13 @@
 const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g;
 // General office mailboxes only: never swap to a named person's address.
 const GENERAL = /^(info|sales|hello|enquiries|enquiry|contact|contactus|office|mail|property|homes|branch|team)$/;
-const UA = 'Mozilla/5.0 (compatible; HouseAlmanac/1.0; +https://housealmanac.co.uk)';
+// 31 Dec 2026 (action #126): 41% of checks came back 'unreachable' (49 of 120 in a week), mostly sites that refuse unknown bots or
+// time out once. The check now asks like an ordinary browser and tries a page that fails (timeout, 403, 429, 5xx) a second time
+// after a short pause; 'unreachable' carries the reason (timeout, http 403, fetch failed) so a block is never read as absence.
+const HEADERS = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en-GB,en;q=0.9' };
+const RETRY_STATUS = new Set([403, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+const failWhy = (e) => /timeout|abort/i.test(`${e?.name} ${e?.message}`) ? 'timeout' : 'fetch failed';
 
 export const LEGAL_FORM = /\b(ltd|limited|llp)\b/i;
 export const hasLegalForm = (p) => LEGAL_FORM.test(String(p?.company || ''));
@@ -44,9 +50,24 @@ export function contactLinks(html, base) {
   return out.sort((a, b) => /contact/i.test(b) - /contact/i.test(a)).slice(0, 4);
 }
 
+// One page: { html } or { why }. tries = 2 gives a failed page one more go after retryMs.
+async function getPage(fetcher, url, tries, retryMs) {
+  let why = 'fetch failed';
+  for (let t = 0; t < tries; t++) {
+    if (t) await new Promise(r => setTimeout(r, retryMs));
+    try {
+      const r = await fetcher(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(t ? 12000 : 8000) });
+      if (r.ok) return { html: (await r.text()).slice(0, 1500000) };
+      why = `http ${r.status}`;
+      if (!RETRY_STATUS.has(r.status)) break; // a 404 is an answer, not a failure
+    } catch (e) { why = failWhy(e); }
+  }
+  return { why };
+}
+
 // → { ok, page } when the address is on the site; { ok: false, alt, page } when it isn't but a general office address on the same
-// domain is; otherwise { ok: false, reason: 'unreachable' | 'not_on_site' }.
-export async function checkPublished(website, email, fetcher = fetch) {
+// domain is; otherwise { ok: false, reason: 'unreachable' | 'not_on_site', why } (why: what the home page answered).
+export async function checkPublished(website, email, fetcher = fetch, { retryMs = 1500 } = {}) {
   const addr = String(email || '').trim().toLowerCase(), domain = addr.split('@')[1] || '';
   const site = String(website || domain).trim(); // no website on file: the one their address is on
   let base; try { base = new URL(/^https?:/i.test(site) ? site : 'https://' + site); } catch { return { ok: false, reason: 'unreachable' }; }
@@ -54,17 +75,15 @@ export async function checkPublished(website, email, fetcher = fetch) {
   const at = (p) => new URL(p, base.origin).href;
   const queue = [at('/'), at('/contact'), at('/contact-us'), at('/about'), at('/about-us')];
   const seen = new Set();
-  let reached = false, alt = null, altPage = null;
+  let reached = false, alt = null, altPage = null, homeWhy = null;
   for (let i = 0; i < queue.length && seen.size < 8; i++) {
     const url = queue[i].replace(/\/$/, '');
     if (seen.has(url)) continue;
     seen.add(url);
-    let html = '';
-    try {
-      const r = await fetcher(queue[i], { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(7000) });
-      if (!r.ok) continue;
-      html = (await r.text()).slice(0, 1500000);
-    } catch { continue; }
+    // The home page gets a second try; the other pages one each (a site that is down is not asked eight times twice).
+    const pg = await getPage(fetcher, queue[i], i === 0 ? 2 : 1, retryMs);
+    if (pg.why) { if (i === 0) homeWhy = pg.why; continue; }
+    const html = pg.html;
     reached = true;
     const { published, shown } = emailsOn(html);
     if (shown.has(addr)) return { ok: true, page: new URL(queue[i]).pathname };
@@ -74,7 +93,7 @@ export async function checkPublished(website, email, fetcher = fetch) {
     }
     if (i === 0) queue.splice(1, 0, ...contactLinks(html, base.origin)); // their own contact pages before our guesses
   }
-  return alt ? { ok: false, alt, page: altPage } : { ok: false, reason: reached ? 'not_on_site' : 'unreachable' };
+  return alt ? { ok: false, alt, page: altPage } : reached ? { ok: false, reason: 'not_on_site' } : { ok: false, reason: 'unreachable', why: homeWhy || 'fetch failed' };
 }
 
 // Action #25 (21 Dec): SPF, DKIM and DMARC for the sending domain, read over DNS-over-HTTPS once a day (KV mail_auth) for the
