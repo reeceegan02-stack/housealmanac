@@ -139,11 +139,10 @@ If this isn't for you, reply "no thanks" and I won't email again.`,
 
 // What we offer for the agency's own office print. order = the preview order (decides old vs new sample offer).
 function officeOffer(env, order, offerFree, short = false) {
-  if (offerFree && order && sampleIsUnframed(order)) {
-    const link = `https://housealmanac.co.uk/pay/${order.id}/framed`; // forwarded to the ops worker by site/_redirects
+  if (offerFree && order && sampleIsUnframed(order)) { // free and unframed only: no £30 framing in any new email (actions #127/#133)
     return short
-      ? `If you'd like it for the branch, reply "yes" and I'll post it free as an unframed A3 print, or have it framed and ready to hang for £30: ${link}`
-      : `If you'd like it for the branch, just reply "yes" and I'll post it to you free as an unframed A3 print on ${PAPER_UNFRAMED}. Or, if you'd rather have it framed in black and ready to hang, it's £30 (we cover the rest): ${link}`;
+      ? `If you'd like it for the branch, reply "yes" and I'll post it to you free as an unframed A3 print.`
+      : `If you'd like it for the branch, just reply "yes" and I'll post it to you free as an unframed A3 print on ${PAPER_UNFRAMED}.`;
   }
   if (offerFree) return short ? `If you'd like it framed for the branch, reply "yes" and it's yours, free.` : `If you'd like it framed for the branch, just reply "yes" and I'll send it to you framed, free of charge.`;
   const price = AGENT_UNFRAMED ? '£75 framed or £39 unframed, delivered' : '£75 delivered';
@@ -266,15 +265,15 @@ export function cleanAgency(name) {
 
 // Agencies found earlier whose address couldn't be confirmed: check their website again (free: no Claude use), up to 3 times, 3 days
 // apart. Nobody is emailed until this passes: the legal form (Ltd/LLP) and the page the address was found on are kept on the record.
-export async function recheckUnverified(env, limit = 20) {
+export async function recheckUnverified(env, limit = 20, { gapMs = 1000, retryMs } = {}) {
   const { results } = await env.DB.prepare(`SELECT email, company, website, domain FROM prospects WHERE status = 'unverified' AND coalesce(verify_tries, 0) < 3
     AND (verify_at IS NULL OR verify_at < ?) ORDER BY coalesce(verify_tries, 0), created_at DESC LIMIT ?`).bind(new Date(Date.now() - 3 * 86400e3).toISOString(), limit).all();
-  const out = { checked: 0, verified: 0, swapped: 0, not_on_site: 0, unreachable: 0, no_legal_form: 0 };
+  const out = { checked: 0, verified: 0, swapped: 0, not_on_site: 0, unreachable: 0, no_legal_form: 0, unreachable_why: {} };
   const one = async (p) => {
     out.checked++;
     const mark = (note) => env.DB.prepare(`UPDATE prospects SET verify_tries = coalesce(verify_tries, 0) + 1, verify_at = ?, verify_note = ? WHERE email = ?`).bind(now(), note, p.email).run();
     if (!hasLegalForm(p)) { out.no_legal_form++; return mark('no Ltd/LLP on record'); }
-    const v = await checkPublished(p.website, p.email);
+    const v = await checkPublished(p.website, p.email, fetch, retryMs == null ? {} : { retryMs });
     if (v.ok) {
       const r = await env.DB.prepare(`UPDATE prospects SET status = 'new', verify_at = ?, verify_note = ? WHERE email = ? AND status = 'unverified'`).bind(now(), `published on ${v.page}`, p.email).run();
       if (r.meta?.changes) out.verified++;
@@ -289,9 +288,13 @@ export async function recheckUnverified(env, limit = 20) {
       return;
     }
     out[v.reason]++;
-    return mark(v.reason);
+    if (v.why) out.unreachable_why[v.why] = (out.unreachable_why[v.why] || 0) + 1;
+    return mark(v.why ? `${v.reason}: ${v.why}` : v.reason);
   };
-  for (let i = 0; i < results.length; i += 4) await Promise.all(results.slice(i, i + 4).map(p => one(p).catch(() => {}))); // a few at a time
+  for (let i = 0; i < results.length; i += 3) { // a few at a time, spread out (action #126)
+    if (i && gapMs) await new Promise(r => setTimeout(r, gapMs));
+    await Promise.all(results.slice(i, i + 3).map(p => one(p).catch(() => {})));
+  }
   await logEvent(env, null, 'prospects_rechecked', out);
   return out;
 }
@@ -447,12 +450,33 @@ export class OutreachWorkflow extends WorkflowEntrypoint {
 // The pool is filled every day, ahead of the sends (29 Dec 2026): the send run only searched new areas when the pool was short and at
 // most 4 a day, and the re-check usually topped it up first, so on 21-22 Dec no new areas were searched at all. This searches up to
 // POOL_AREAS_PER_DAY areas a day (also on weekends and during a hold) until the confirmed pool covers POOL_DAYS days of sending.
-export const POOL_AREAS_PER_DAY = 6, POOL_DAYS = 2;
+//
+// 31 Dec 2026 (MD action #126): no new agencies had been found since 17 Dec. Why: the send run only searched new areas when the
+// confirmed pool was short of the day's target, and from 18 to 22 Dec the free re-checks of unverified agencies (11-22 a day)
+// covered the target of 15, so it searched 0 areas; pool_topup (29 Dec) then skipped every day because of the investor hold, which
+// still stands (nothing runs before 4 Jan). So the pool stood at 4 ready for a 30-a-day restart. Now every run starts with the free
+// re-check of unverified agencies; agencies left 'unreachable' after three tries under the old bot user-agent get one more try with
+// the browser one (once, KV verify_retry_ua_1); and the first run after the hold (4 Jan, 07:00-09:00 UTC, before the 10:00 sends)
+// searches RESTART_AREAS areas instead of POOL_AREAS_PER_DAY.
+export const POOL_AREAS_PER_DAY = 6, RESTART_AREAS = 10, POOL_DAYS = 2;
 export async function runPoolTopUp(env, step) {
   if (onHold()) return { skipped: 'paused until 4 Jan (investor)' };
+  const restart = !(await step.do('restart?', async () => { const v = await kvGet(env, 'pool_restart_done'); if (!v) await kvSet(env, 'pool_restart_done', now()); return v; }));
   const want = POOL_DAYS * Math.max(INVESTOR_FLOOR, await perDay(env));
-  const out = { want, areas: 0, found: 0, added: 0, pool: 0 };
-  for (let i = 0; i < POOL_AREAS_PER_DAY; i++) {
+  const out = { want, restart, recheck: { checked: 0, verified: 0, unreachable: 0, not_on_site: 0, unreachable_why: {} }, areas: 0, found: 0, added: 0, pool: 0 };
+  out.retry_reset = await step.do('unreachable retry', async () => {
+    if (await kvGet(env, 'verify_retry_ua_1')) return 0;
+    const r = await env.DB.prepare(`UPDATE prospects SET verify_tries = 2 WHERE status = 'unverified' AND coalesce(verify_tries, 0) >= 3 AND verify_note LIKE 'unreachable%'`).run();
+    await kvSet(env, 'verify_retry_ua_1', now());
+    return r.meta?.changes || 0;
+  });
+  for (let i = 0; i < 4; i++) {
+    const r = await step.do(`recheck ${i}`, { retries: { limit: 1, delay: '1 minute' }, timeout: '15 minutes' }, () => recheckUnverified(env));
+    for (const k of ['checked', 'verified', 'unreachable', 'not_on_site']) out.recheck[k] += r[k] || 0;
+    for (const [k, n] of Object.entries(r.unreachable_why || {})) out.recheck.unreachable_why[k] = (out.recheck.unreachable_why[k] || 0) + n;
+    if (!r.checked) break;
+  }
+  for (let i = 0; i < (restart ? RESTART_AREAS : POOL_AREAS_PER_DAY); i++) {
     out.pool = await step.do(`pool ${i}`, () => poolSize(env));
     if (out.pool >= want) break;
     const f = await step.do(`find ${i}`, { retries: { limit: 1, delay: '1 minute' }, timeout: '15 minutes' }, async () => findProspects(env, await nextArea(env)));

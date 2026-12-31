@@ -28,6 +28,8 @@ import { startOrderWorkflow } from './orders.js';
 import { outreachPaused, outreachPerDayOverride } from './controls.js';
 import { FOLLOWUPS_PER_DAY } from './outreach.js';
 import { hasLegalForm, mailAuth } from './verify.js';
+// Buy clicks that are ours, not visitors' (action #128): the Live site check's made-up page /live-check and any target named test.
+export const TEST_CLICK_SQL = `page = '/live-check' OR target = 'test' OR target LIKE 'test-%'`;
 import { agencyHistories, sendPersonalAgencyEmail, personalResults, PERSONAL_PER_DAY } from './personal.js';
 
 export const BUDGET_GBP = 2000;           // Reece's investment, all-in (9 Nov 2026)
@@ -100,7 +102,10 @@ export async function scorecard(env) {
   // Checkouts started = order-form checkouts (buy_checkout) + clicks on a Stripe payment link (framed, unframed, vouchers, agent):
   // the payment links go straight to Stripe, so before 14 Dec (action #4) they were never counted.
   const formCheckouts7 = await one(`SELECT count(*) n FROM events WHERE kind = 'buy_checkout' AND at >= ?`, s7);
-  const clicks7 = await all(`SELECT page, target, sum(n) n FROM site_clicks WHERE day >= ? GROUP BY page, target ORDER BY n DESC LIMIT 12`, s7.slice(0, 10)).catch(() => []);
+  // Our own test clicks (the Live site check's /live-check>test click) are kept in site_clicks but never counted (action #128).
+  const clicks7 = await all(`SELECT page, target, sum(n) n FROM site_clicks WHERE day >= ? AND NOT (${TEST_CLICK_SQL}) GROUP BY page, target ORDER BY n DESC LIMIT 12`, s7.slice(0, 10)).catch(() => []);
+  const testClicks7 = await one(`SELECT coalesce(sum(n), 0) n FROM site_clicks WHERE day >= ? AND (${TEST_CLICK_SQL})`, s7.slice(0, 10)).catch(() => ({ n: 0 }));
+  const homeBuyClicks7 = clicks7.filter(c => c.page === '/' && !String(c.target).startsWith('form-')).reduce((t, c) => t + (c.n || 0), 0);
   const stripeClicks7 = clicks7.filter(c => String(c.target).startsWith('stripe-')).reduce((t, c) => t + (c.n || 0), 0);
   const checkouts7 = { n: (formCheckouts7.n || 0) + stripeClicks7 };
   // Order-form funnel (action #99): clicks on the form's steps (site/order.html) and the £19 digital checkouts on their own.
@@ -154,7 +159,7 @@ export async function scorecard(env) {
     },
     marketing: { google_ads: ads, etsy_views_7d: etsyViews7, etsy_favourites_7d: etsyFavs7, etsy_orders_30d: etsyOrders30.n || 0, etsy_listings: etsyNow.length,
       etsy_ads_note: 'Etsy Ads were paused in Shop Manager on 14 Dec (action 7: US$57.90 in 30 days, 62 clicks, 1 refunded order). Spend to 13 Dec is in the ledger. Its screens can only be read in a browser' },
-    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0,
+    website: { page_views_7d: views7.n || 0, checkouts_started_7d: checkouts7.n || 0, form_checkouts_7d: formCheckouts7.n || 0, stripe_link_clicks_7d: stripeClicks7, home_buy_clicks_7d: homeBuyClicks7, test_clicks_7d_not_counted: testClicks7?.n || 0, buy_clicks_7d: clicks7.map(c => ({ page: c.page, target: c.target, n: c.n })), checkout_errors_7d: checkoutErr7.n || 0,
       order_form_7d: { digital_route_clicks: digitalRouteClicks7, form_started: fstep('form-start'), pay_pressed: fstep('form-submit-'), pay_pressed_digital: fstep('form-submit-digital'), sent_back_invalid: fstep('form-invalid'), checkouts: formCheckouts7.n || 0, digital_checkouts: digitalCheckouts7.n || 0, counted_from: '2026-12-28' },
       web_orders_7d: webPaid7.n || 0, agency_email_link_orders_7d: emailLinkPaid7.n || 0, top_pages_7d: topPages },
     ops: { stuck_over_3h: stuck.n || 0, needs_attention: attention.n || 0, escalations_to_reece_7d: escal7.n || 0, agent_errors_7d: agentErr7.n || 0, agent_errors_2d: agentErr2.n || 0, last_agent_error_at: agentErrLast.at || null,

@@ -13,3 +13,8 @@ export const PAPER_UNFRAMED = 'heavyweight 308gsm cotton art paper (Hahnemühle 
 export const SAMPLE_SWITCH_AT = '2026-11-20T17:00:00Z';
 export const SAMPLE_FRAME_UPGRADE_PENCE = 3000;
 export const sampleIsUnframed = (order) => !!order && String(order.created_at || '') >= SAMPLE_SWITCH_AT;
+// MD actions #127/#133 (31 Dec 2026): the £30 framed office sample lost about £22 each, so new emails (first emails and follow-ups)
+// offer the office print free and unframed only. Agencies whose preview was made before FRAME_UPGRADE_END_AT were offered the £30
+// framing in their first email: if they ask for it framed they still get the £30 link (frameUpgradeOffered).
+export const FRAME_UPGRADE_END_AT = '2026-12-31T12:00:00Z';
+export const frameUpgradeOffered = (order) => sampleIsUnframed(order) && String(order.created_at || '') < FRAME_UPGRADE_END_AT;

@@ -9,7 +9,7 @@ import { createPrintOrder } from './prodigi.js';
 import { stripeGet, stripePost } from './stripe.js';
 import { startOrderWorkflow } from './orders.js';
 import { agentPayLink, AGENT_UNFRAMED, unframedPayLink, frameUpgradeLink } from './agents.js';
-import { sampleIsUnframed, PAPER_UNFRAMED } from './pricing.js';
+import { sampleIsUnframed, frameUpgradeOffered, PAPER_UNFRAMED } from './pricing.js';
 import { isDigital, formatOf, productLabel, editionKey, EDITIONS } from './products.js';
 
 const FRAMED_LINK = 'https://buy.stripe.com/4gM14p7UJfBSffW9512wU00';
@@ -290,7 +290,7 @@ async function handleAgentMail(env, prospect, m) {
   const preview = await env.DB.prepare(`SELECT * FROM orders WHERE source = 'agent-preview' AND lower(json_extract(ship_json,'$.agent_domain')) = ? AND status IN ('proof_sent','awaiting_payment','revising','needs_attention') ORDER BY created_at DESC LIMIT 1`).bind(domain0).first();
   const legacy = !preview && JSON.parse(prospect.office_json || '{}').offer === 'buyer_sample'; // emailed before office previews: offered a free framed print for a buyer
   const offer = preview
-    ? `Our first email attached a free digital House Almanac print of their own office street (${preview.address}). ${samples.left > 0 ? (sampleIsUnframed(preview) ? 'We offered to post it to their branch free as an unframed A3 print, or framed and ready to hang for £30 (link in that email).' : 'We offered to frame it and send it to their branch free of charge.') : `For their branch it is £75 framed${AGENT_UNFRAMED ? ' or £39 unframed' : ''}, delivered.`} For their buyers: they send a buyer's new address, we email a free proof, and the framed print is £75 delivered to their branch${AGENT_UNFRAMED ? ' (or £39 as an unframed A3 print)' : ''}.`
+    ? `Our first email attached a free digital House Almanac print of their own office street (${preview.address}). ${samples.left > 0 ? (frameUpgradeOffered(preview) ? 'We offered to post it to their branch free as an unframed A3 print, or framed and ready to hang for £30 (link in that email).' : sampleIsUnframed(preview) ? 'We offered to post it to their branch free as an unframed A3 print. Do not offer it framed for free or for £30.' : 'We offered to frame it and send it to their branch free of charge.') : `For their branch it is £75 framed${AGENT_UNFRAMED ? ' or £39 unframed' : ''}, delivered.`} For their buyers: they send a buyer's new address, we email a free proof, and the framed print is £75 delivered to their branch${AGENT_UNFRAMED ? ' (or £39 as an unframed A3 print)' : ''}.`
     : legacy && samples.left > 0
       ? `We offered this agency one free framed print for a buyer completing with them (${samples.left} free framed samples left in total).`
       : `For their buyers we offer a free digital proof; the framed print is then £75 delivered to their branch${AGENT_UNFRAMED ? ' (or £39 as an unframed A3 print)' : ''}. Don't offer a free framed print.`;
@@ -325,7 +325,7 @@ Also return "wants_framed": true if they say they want it framed (e.g. "yes, fra
   const reSubject = m.subject.startsWith('Re:') ? m.subject : `Re: ${m.subject}`;
   if (c.intent === 'office_print_yes' && preview && preview.file_key && ['proof_sent', 'needs_attention'].includes(preview.status)) {
     const unframedSample = sampleIsUnframed(preview);
-    if (samples.left > 0 && unframedSample && c.wants_framed) {
+    if (samples.left > 0 && frameUpgradeOffered(preview) && c.wants_framed) { // only agencies whose first email offered the £30 framing
       // New sample offer: framed costs them £30. Send the link; a plain "yes"/"unframed" later prints it free, unframed.
       await updateOrder(env, preview.id, { status: 'awaiting_payment' });
       await sendMail(env, { to: m.from, subject: reSubject, fromName: 'Reece Egan-Sheath | House Almanac', orderId: preview.id,
@@ -345,7 +345,7 @@ Also return "wants_framed": true if they say they want it framed (e.g. "yes, fra
       }
       await env.DB.prepare(`UPDATE prospects SET status = 'sample_in_progress', samples_used = samples_used + 1, last_contact = ?, followup_due = NULL WHERE email = ?`).bind(now(), prospect.email).run();
       await sendMail(env, { to: m.from, subject: reSubject, fromName: 'Reece Egan-Sheath | House Almanac', orderId: preview.id,
-        text: `Hi,\n\nLovely, it's gone to print. ${unframedSample ? `It's an unframed A3 print on ${PAPER_UNFRAMED}, posted to your branch in a sturdy tube within 3 to 5 working days` : 'It will arrive at your branch framed and ready to hang in 3 to 5 working days'}, and I'll email you the tracking when it ships.\n\nWhen you have a buyer completing, just send me their new address and the message you'd like on it, and I'll email you a free proof of theirs.\n\nBest wishes,\nReece\nHouse Almanac` });
+        text: `Hi,\n\nLovely, it's gone to print. ${unframedSample ? `It's an unframed A3 print on ${PAPER_UNFRAMED}, posted to your branch in a sturdy tube within 3 to 5 working days${c.wants_framed && !frameUpgradeOffered(preview) ? ' (the free office print comes unframed, ready for any standard A3 frame)' : ''}` : 'It will arrive at your branch framed and ready to hang in 3 to 5 working days'}, and I'll email you the tracking when it ships.\n\nWhen you have a buyer completing, just send me their new address and the message you'd like on it, and I'll email you a free proof of theirs.\n\nBest wishes,\nReece\nHouse Almanac` });
     } else {
       const link = await agentPayLink(env, preview.id, m.from);
       await updateOrder(env, preview.id, { status: 'awaiting_payment' });
