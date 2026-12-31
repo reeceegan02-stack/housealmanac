@@ -96,7 +96,7 @@ an order has a FORMAT (`product`: framed, unframed, framed-a2, unframed-a2, digi
 Stripe payment links: framed https://buy.stripe.com/4gM14p7UJfBSffW9512wU00 · unframed https://buy.stripe.com/00waEZ1wlblC5Fm3KH2wU01
 Christmas: last order date 9 December (from 10 Dec the homepage bar and Christmas block, the order form's posted formats and /gift point to the digital file and vouchers; all hide after 25 Dec). From 17 Dec the home hero leads with the voucher and the digital file (blocks #hx / #hn in index.html; back to normal by itself on 26 Dec).
 Gift vouchers (9 Nov): framed £89 https://buy.stripe.com/28EcN74IxdtKebS2GD2wU03 · unframed £39 https://buy.stripe.com/6oUdRb0shfBSffW1Cz2wU04
-(pages /gift and /redeem). Frame colour: black by default; white or natural on request (inbox stores ship_json.frame_colour, Prodigi gets it).
+(pages /gift and /redeem; on sale all year: the Christmas blocks on /gift were removed 31 Dec and /terms §9 says so). Frame colour: black by default; white or natural on request (inbox stores ship_json.frame_colour, Prodigi gets it).
 Unframed A3 ships ROLLED in a cardboard tube via Evri (no flat option at A3). Reece (20 Nov): "it didn't come out too bad", move to thicker
 paper and offer unframed to agents. From 20 Nov ALL unframed (site, vouchers, Etsy, agents) prints on GLOBAL-HPR-A3; copy says "heavyweight
 308gsm cotton art paper (Hahnemühle Photo Rag), sent rolled in a sturdy tube". Prodigi support was asked about flat shipping (supplier_mail events).
@@ -251,6 +251,16 @@ Worker `housealmanac-ops` (code in `ops/`, deploys automatically from GitHub `ma
   pool_topup all stop until then (inbound replies, customer orders and the team's daily runs carry on). The MD's 4 Jan pack prompt asks
   for the plan of action (volume steps per month, finding/checking agencies at that rate, keeping each email custom, deliverability,
   cost, expected replies and payers).
+- **Pool for the restart (31 Dec, action #126)**: the first pool_topup after the hold (4 Jan) searches RESTART_AREAS = 10 areas, then
+  POOL_AREAS_PER_DAY = 6 a day. Every run first re-checks unverified agencies, which is free. The address check (verify.js) sends browser
+  headers and gives a home page that times out or answers 403/429/5xx a second try. 'unreachable' carries its reason
+  (verify_note 'unreachable: http 403'; prospects_rechecked unreachable_why). Agencies left unreachable after 3 tries got one more
+  try (KV verify_retry_ua_1). The hold itself is unchanged.
+- **Office sample offer (31 Dec, actions #127/#133)**: new first emails and all follow-ups offer the office print free and unframed
+  only, with no £30 framing. Previews made before pricing.js FRAME_UPGRADE_END_AT (31 Dec 12:00 UTC) were offered the £30 framing,
+  and those agencies still get the link if they ask (frameUpgradeOffered).
+- **Test clicks (31 Dec, action #128)**: site_clicks from /live-check or target test/test-* are never counted (company.js TEST_CLICK_SQL).
+  They show separately as website.test_clicks_7d_not_counted. website.home_buy_clicks_7d is real home buy clicks.
 - **Personal emails to engaged agencies (21 Dec 2026, `ops/src/personal.js`)**: Sales' tool personal_agency_email sends ONE email per engaged
   agency ever, by ref (E1...): Sales writes the opening, code adds the MD-approved ask (next completion's buyer address → free proof → £75 framed /
   £39 unframed on approval; AGENCY10 only after a paid order). Guards: engaged status, Ltd/LLP on record, nothing from us in 3 days, 7 a day,
